@@ -17297,7 +17297,6 @@ def download_translation_model():
                 finish_download(model_id)
 
             except Exception as e:
-                import traceback
                 # A dropped connection on the operator's line is not a fault in
                 # this program: report it as a warning with a sentence they can
                 # act on, and keep it out of the crash reports. Anything else
@@ -17307,8 +17306,9 @@ def download_translation_model():
                     dl_logger.warning(f"Download failed: {type(e).__name__}: {e}")
                     message = friendly
                 else:
-                    dl_logger.error(f"Download failed: {type(e).__name__}: {e}")
-                    dl_logger.error(traceback.format_exc())
+                    # One record carrying the traceback: logging it separately
+                    # filed a second issue titled only "Traceback (...)".
+                    dl_logger.error(f"Download failed: {type(e).__name__}: {e}", exc_info=True)
                     message = str(e)
                 nllb_download_progress = {"status": "error", "progress": 0, "message": message}
                 finish_download(model_id, error=message)

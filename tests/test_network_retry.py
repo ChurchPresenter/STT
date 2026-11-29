@@ -161,3 +161,52 @@ class TestRetry:
     def test_max_attempts_below_one_is_rejected(self):
         with pytest.raises(ValueError):
             downloads.call_with_retry(lambda: None, max_attempts=0)
+
+
+def _tool_failure(detail):
+    """What download_url_to_file raises once every attempt has failed."""
+    return Exception(f"Failed to download config.json after 5 attempts: {detail}")
+
+
+@pytest.mark.parametrize("detail", [
+    "curl: (35) Recv failure: Connection was reset",  # Windows wording (STT-31..33)
+    "curl: (56) Recv failure: Connection was aborted",
+    "curl: (18) transfer closed with 100 bytes remaining to read",
+    "curl: (52) Empty reply from server",
+    "connection closed after 10 of 20 bytes",
+])
+def test_a_failed_download_tool_is_a_network_error(detail):
+    assert downloads.network_error_message(_tool_failure(detail)) is not None
+
+
+def test_curl_dns_and_timeout_failures_name_their_cause():
+    assert "look up" in downloads.network_error_message(_tool_failure("curl: (6) Could not resolve host: x"))
+    assert "timed out" in downloads.network_error_message(_tool_failure("curl: (28) Operation too slow"))
+
+
+@pytest.mark.parametrize("detail", [
+    "curl: (23) Failure writing output to destination",
+    "incomplete transfer: got 1 bytes, expected 2",
+])
+def test_a_download_failure_that_is_not_the_network_stays_an_error(detail):
+    assert downloads.network_error_message(_tool_failure(detail)) is None
+
+
+def test_the_tool_error_survives_a_long_progress_log(tmp_path, monkeypatch):
+    """curl prints progress first and the reason last."""
+    monkeypatch.delenv("STT_DEMO", raising=False)
+    monkeypatch.setattr(downloads.shutil, "which", lambda name: "curl" if name == "curl" else None)
+
+    class _FailedCurl:
+        returncode = 35
+
+        def __init__(self, cmd, stdout, **kwargs):
+            stdout.write("progress " * 100 + "\ncurl: (35) Recv failure: Connection was reset\n")
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr("subprocess.Popen", _FailedCurl)
+    with pytest.raises(Exception) as caught:
+        downloads.download_url_to_file("http://x.invalid/f", str(tmp_path / "f"), max_attempts=1, log=lambda m: None)
+    assert downloads.network_error_message(caught.value) is not None

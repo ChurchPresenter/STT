@@ -274,8 +274,11 @@ _TRANSIENT_EXC_NAMES = frozenset({
 _TRANSIENT_MESSAGE_HINTS = (
     "bad handshake",
     "connection aborted",
+    "connection closed after",
     "connection refused",
     "connection reset",
+    "connection was aborted",
+    "connection was reset",
     "connection timed out",
     "eof occurred in violation of protocol",
     "getaddrinfo failed",
@@ -286,6 +289,18 @@ _TRANSIENT_MESSAGE_HINTS = (
     "temporary failure in name resolution",
     "timed out",
     "unexpected_eof",
+    # download_url_to_file raises a plain Exception quoting the tool's output,
+    # so curl's transport exit codes are the only thing left to recognise:
+    # resolve, connect, partial file, timeout, TLS connect, empty reply, send
+    # and receive. The wording after them differs by platform and TLS backend.
+    "curl: (6)",
+    "curl: (7)",
+    "curl: (18)",
+    "curl: (28)",
+    "curl: (35)",
+    "curl: (52)",
+    "curl: (55)",
+    "curl: (56)",
 )
 
 # Not retried: a rejected certificate is a stable condition (an intercepting
@@ -300,13 +315,14 @@ _CERTIFICATE_HINTS = (
 )
 
 _DNS_HINTS = (
+    "curl: (6)",
     "getaddrinfo",
     "name or service not known",
     "nodename nor servname",
     "temporary failure in name resolution",
 )
 
-_TIMEOUT_HINTS = ("timed out", "timeout")
+_TIMEOUT_HINTS = ("curl: (28)", "timed out", "timeout")
 
 
 def _exception_chain(exc: BaseException) -> List[BaseException]:
@@ -583,7 +599,7 @@ def download_url_to_file(url: str, dest_path: str, cancel_check: Optional[Callab
             _time.sleep(5 * attempt)
 
     raise Exception(
-        f"Failed to download {os.path.basename(dest_path)} after {max_attempts} attempts: {last_error[:300]}"
+        f"Failed to download {os.path.basename(dest_path)} after {max_attempts} attempts: {last_error[-300:].strip()}"
     )
 
 
