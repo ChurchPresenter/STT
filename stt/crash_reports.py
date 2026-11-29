@@ -1,6 +1,6 @@
 """What leaves the machine in a crash report, and what never should.
 
-Five jobs, all running inside Sentry's ``before_send`` hook:
+Six jobs, all running inside Sentry's ``before_send`` hook:
 
 **Scrubbing.** The UI promises that no transcription content is sent. Request
 bodies carry transcript text (``/api/translate``), glossary and dictionary
@@ -29,6 +29,14 @@ an unhandled error. Every browser that opens the live-transcription page
 produces one. They are indistinguishable, by type alone, from a real
 ``ConnectionError`` in our own network code, so the match is anchored to the
 engineio frame that does the raising rather than to the exception type.
+
+**Dropping a close frame nobody was there to receive.** When a websocket ends,
+``engineio``'s writer thread sends a goodbye through ``simple_websocket``, which
+tolerates ``BrokenPipeError`` only. Windows words the same thing -- the browser
+has already gone -- as ``ConnectionAbortedError`` (WinError 10053) or
+``ConnectionResetError``, which escapes the thread and is reported as unhandled
+(STT-34). The connection was closing anyway. Anchored to the library's own
+``close`` frames, so the same errors from our network code are still reported.
 
 **Dropping a child that outlived its parent's start.** A Windows
 multiprocessing child rebuilds its parent's pipe handles while it unpickles
@@ -64,6 +72,12 @@ _HANDOVER_MODULE = "engineio.async_drivers._websocket_wsgi"
 #: What that frame raises, per server: werkzeug wants ``ConnectionError``,
 #: gunicorn wants ``StopIteration``. Neither means anything went wrong.
 _HANDOVER_EXCEPTIONS = frozenset({"ConnectionError", "StopIteration"})
+
+#: The ``close`` that sends the websocket goodbye, and what a vanished peer
+#: makes it raise.
+_WS_CLOSE_PATH = "simple_websocket/ws.py"
+_WS_CLOSE_MODULE = "simple_websocket.ws"
+_PEER_GONE_EXCEPTIONS = frozenset({"BrokenPipeError", "ConnectionAbortedError", "ConnectionResetError"})
 
 #: werkzeug's ``send_error`` log line for a request it could not parse. These
 #: are the codes ``http.server`` emits while still reading the request line and
@@ -182,6 +196,24 @@ def is_orphaned_spawn(event: Dict[str, Any]) -> bool:
     return in_spawn and in_detach
 
 
+def is_websocket_close_race(event: Dict[str, Any]) -> bool:
+    """True if ``event`` is a websocket close sent to a peer that had already gone.
+
+    Needs a peer-gone exception raised under both engineio's websocket ``close``
+    and ``simple_websocket``'s. A failure while sending data is still reported.
+    """
+    values = ((event.get("exception") or {}).get("values")) or ()
+    if not values:
+        return False
+    raised = values[-1]
+    if raised.get("type") not in _PEER_GONE_EXCEPTIONS:
+        return False
+    frames = ((raised.get("stacktrace") or {}).get("frames")) or ()
+    in_library = any(_frame_is(f, _WS_CLOSE_PATH, _WS_CLOSE_MODULE, "close") for f in frames)
+    in_engineio = any(_frame_is(f, _HANDOVER_PATH, _HANDOVER_MODULE, "close") for f in frames)
+    return in_library and in_engineio
+
+
 def is_unparseable_request(event: Dict[str, Any]) -> bool:
     """True if ``event`` is werkzeug logging a request that was never valid HTTP."""
     if event.get("logger") != "werkzeug":
@@ -196,7 +228,8 @@ def scrub_event(event: Dict[str, Any], hint: Any = None) -> Optional[Dict[str, A
 
     Returns the event with user content removed, or ``None`` to drop it.
     """
-    if is_websocket_handover(event) or is_orphaned_spawn(event) or is_unparseable_request(event):
+    dropped = (is_websocket_handover, is_websocket_close_race, is_orphaned_spawn, is_unparseable_request)
+    if any(matches(event) for matches in dropped):
         return None
 
     request = event.get("request")

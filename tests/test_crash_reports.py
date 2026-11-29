@@ -1,5 +1,7 @@
 """What crash reports carry off the machine, and which ones never leave."""
 
+import pytest
+
 from stt.crash_reports import (
     is_orphaned_spawn,
     is_unparseable_request,
@@ -262,4 +264,34 @@ def test_werkzeug_error_on_request_is_kept():
 
 def test_the_same_text_from_our_own_logger_is_kept():
     event = _werkzeug_log_event("code 400, message Bad request version", logger="stt.server")
+    assert scrub_event(event) is not None
+
+
+def _ws_close_event(exc_type: str, inner_function: str = "close") -> dict:
+    """The STT-34 shape: engineio's writer thread closing a socket on Windows."""
+    site = "C:\\Users\\someone\\app\\.venv\\Lib\\site-packages\\"
+    frames = [
+        {"abs_path": site + "engineio\\socket.py", "module": "engineio.socket", "function": "writer"},
+        {"abs_path": site + "engineio\\async_drivers\\_websocket_wsgi.py", "function": inner_function},
+        {"abs_path": site + "simple_websocket\\ws.py", "function": inner_function},
+    ]
+    return {"exception": {"values": [{"type": exc_type, "stacktrace": {"frames": frames}}]}}
+
+
+@pytest.mark.parametrize("exc_type", ["ConnectionAbortedError", "ConnectionResetError"])
+def test_websocket_close_to_a_departed_peer_is_dropped(exc_type):
+    assert scrub_event(_ws_close_event(exc_type)) is None
+
+
+def test_a_failed_websocket_data_send_is_still_reported():
+    assert scrub_event(_ws_close_event("ConnectionAbortedError", inner_function="send")) is not None
+
+
+def test_another_error_while_closing_is_still_reported():
+    assert scrub_event(_ws_close_event("RuntimeError")) is not None
+
+
+def test_a_connection_abort_of_our_own_is_still_reported():
+    frames = [{"abs_path": "/app/stt/file_mover.py", "function": "close"}]
+    event = {"exception": {"values": [{"type": "ConnectionAbortedError", "stacktrace": {"frames": frames}}]}}
     assert scrub_event(event) is not None
