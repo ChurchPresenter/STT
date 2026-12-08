@@ -13,6 +13,8 @@ import time
 import pytest
 
 from conftest import extract_definitions
+
+from stt import manager_proxy
 from stt import start_watch as _start_watch
 
 
@@ -38,14 +40,14 @@ class DeadProxy(dict):
 def build(state, process, stall=600, config=None):
     shutting_down = threading.Event()
     ns = extract_definitions(
-        "speech_to_text.py", ["_start_stall_seconds", "_reap_stuck_start"],
+        "speech_to_text.py", ["_ts_proxy_failed", "_start_stall_seconds", "_reap_stuck_start"],
         {
             "_start_watch": _start_watch,
             "transcription_state": state,
             "transcription_process": process,
             "_transcription_state_lock": threading.Lock(),
-            "_TS_PROXY_ERRORS": (BrokenPipeError, EOFError, ConnectionError,
-                                 FileNotFoundError, AttributeError, TypeError),
+            "_TS_PROXY_ERRORS": manager_proxy.PROXY_ERRORS,
+            "_manager_proxy": manager_proxy,
             "_server_shutting_down": shutting_down,
             "_ts_snapshot": (
                 (lambda: {"running": False, "status": "restarting",

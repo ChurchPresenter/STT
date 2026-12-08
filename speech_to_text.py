@@ -93,6 +93,7 @@ from stt.coercion import coerce_bool, coerce_float, coerce_int
 from stt.server_port import DEFAULT_PORT as _DEFAULT_PORT
 from stt import server_restart as _server_restart
 from stt import url_profiles
+from stt import manager_proxy as _manager_proxy
 from stt import pair_tokens as _pair_tokens_mod
 # How a dying worker process reports itself, and why excepthooks are chained
 # rather than replaced.
@@ -3863,10 +3864,15 @@ def _spawn_worker():
 _server_shutting_down = threading.Event()
 
 
-# Every way a dead Manager proxy can fail: broken pipe/EOF mid-call,
-# ConnectionRefusedError to the AF_UNIX listener, FileNotFoundError when the
-# socket file is gone, AttributeError/TypeError when the proxy itself is None.
-_TS_PROXY_ERRORS = (BrokenPipeError, EOFError, ConnectionError, FileNotFoundError, AttributeError, TypeError)
+# Every way a dead Manager proxy can fail (stt/manager_proxy.py).
+_TS_PROXY_ERRORS = _manager_proxy.PROXY_ERRORS
+
+
+def _ts_proxy_failed(exc):
+    """Flag shutdown on a lost Manager. A merely busy one is not lost, and the
+    flag would end the caption emit threads for good."""
+    if not _manager_proxy.is_busy(exc):
+        _server_shutting_down.set()
 
 
 def _ts_get(key, default=None):
@@ -3875,8 +3881,8 @@ def _ts_get(key, default=None):
     default instead of raising an unhandled BrokenPipeError."""
     try:
         return transcription_state.get(key, default)
-    except _TS_PROXY_ERRORS:
-        _server_shutting_down.set()
+    except _TS_PROXY_ERRORS as e:
+        _ts_proxy_failed(e)
         return default
 
 
@@ -3887,8 +3893,8 @@ def _ts_snapshot():
     from the status routes."""
     try:
         return dict(transcription_state)
-    except _TS_PROXY_ERRORS:
-        _server_shutting_down.set()
+    except _TS_PROXY_ERRORS as e:
+        _ts_proxy_failed(e)
         return {"running": False, "status": "restarting", "message": "Server is restarting"}
 
 # Database cache for performance
@@ -5377,6 +5383,18 @@ def _announce_profiles_changed():
 def favicon():
     # Return a custom response or an empty response
     return "", 204
+
+
+@app.errorhandler(OSError)
+@app.errorhandler(EOFError)
+def manager_unavailable(e):
+    """Routes read the shared state directly in many places. While the server is
+    restarting that fails; answer "try again" rather than report a crash. Anything
+    else is re-raised and reported as before."""
+    if not _manager_proxy.is_expected(e, _server_shutting_down.is_set()):
+        raise e
+    logging.warning("Shared state unavailable (restarting or busy): %s", type(e).__name__)
+    return jsonify({"success": False, "error": "Server is busy or restarting"}), 503
 
 
 @app.errorhandler(404)
@@ -11428,6 +11446,7 @@ def _terminate_child_processes():
     fd; any that survive an in-place execv keep the port held and the fresh
     process dies with EADDRINUSE.
     """
+    _server_shutting_down.set()  # requests still in flight must not report the loss
     try:
         mp_manager.shutdown()
     except Exception:
@@ -13790,9 +13809,9 @@ def _reap_stuck_start(state):
             transcription_state["message"] = verdict.message
             transcription_state[_start_watch.STAGE_KEY] = ""
             transcription_state[_start_watch.STAGE_AT_KEY] = None
-    except _TS_PROXY_ERRORS:
+    except _TS_PROXY_ERRORS as e:
         # Manager already torn down (shutdown/restart) — _ts_snapshot handles it.
-        _server_shutting_down.set()
+        _ts_proxy_failed(e)
     return _ts_snapshot()
 
 

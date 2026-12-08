@@ -4,8 +4,9 @@ import threading
 
 from conftest import extract_definitions
 
+from stt import manager_proxy
+
 SOURCE = "speech_to_text.py"
-PROXY_ERRORS = (BrokenPipeError, EOFError, ConnectionError, FileNotFoundError, AttributeError, TypeError)
 
 
 class FakeProxy:
@@ -36,11 +37,12 @@ class FakeProxy:
 def _ns(proxy):
     return extract_definitions(
         SOURCE,
-        ["_ts_get", "_ts_snapshot"],
+        ["_ts_proxy_failed", "_ts_get", "_ts_snapshot"],
         extra_globals={
             "transcription_state": proxy,
             "_server_shutting_down": threading.Event(),
-            "_TS_PROXY_ERRORS": PROXY_ERRORS,
+            "_TS_PROXY_ERRORS": manager_proxy.PROXY_ERRORS,
+            "_manager_proxy": manager_proxy,
         },
     )
 
@@ -58,6 +60,14 @@ class TestTsGet:
             ns = _ns(FakeProxy({"running": True}, error=err))
             assert ns["_ts_get"]("running", False) is False
             assert ns["_server_shutting_down"].is_set()
+
+    def test_busy_pipe_returns_default_without_flagging_shutdown(self):
+        busy = OSError("All pipe instances are busy")
+        busy.winerror = 231
+        ns = _ns(FakeProxy({"running": True}, error=busy))
+        assert ns["_ts_get"]("running", False) is False
+        assert ns["_ts_snapshot"]()["status"] == "restarting"
+        assert not ns["_server_shutting_down"].is_set()
 
     def test_none_proxy_returns_default(self):
         ns = _ns(None)  # spawn-mode fallback: transcription_state is None
