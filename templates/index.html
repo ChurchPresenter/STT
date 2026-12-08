@@ -13,6 +13,8 @@
     <script src="{{ url_for('static', filename='jquery-3.6.0.min.js') }}"></script>
     <script src="{{ url_for('static', filename='socket.io.js') }}"></script>
     <script src="{{ url_for('static', filename='poll-fetch.js') }}"></script>
+    <script src="{{ url_for('static', filename='nosleep.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='keep-awake.js') }}"></script>
 
 
     <script type="text/javascript">
@@ -229,6 +231,8 @@
         // which are always built with showMenu=false).
         if (!showMenu) {
           $('.status-container').hide();
+        } else {
+          mountKeepAwake();
         }
 
         // Handle "both" mode - use iframes for side-by-side or stacked view
@@ -663,6 +667,40 @@
         #jump-latest-btn { transition: none; }
       }
 
+      /* Keep-screen-on toggle, shown by static/keep-awake.js on touch devices
+         only, and never on a bare (showMenu=false) output surface. */
+      #keep-awake-btn {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 1000;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border: 1px solid #444;
+        border-radius: 999px;
+        background: #2a2a2a;
+        color: #e0e0e0;
+        cursor: pointer;
+        font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+        font-size: 12.5px;
+        line-height: 1;
+        opacity: 0.85;
+      }
+
+      #keep-awake-btn.visible {
+        display: flex;
+      }
+
+      #keep-awake-btn .status-dot {
+        background: rgba(255, 255, 255, 0.35);
+      }
+
+      #keep-awake-btn.on .status-dot {
+        background: #3DD68C;
+      }
+
       /* Empty State */
       .empty-state {
         text-align: center;
@@ -930,6 +968,11 @@
     <!-- Appears only while the reader has scrolled up and auto-scroll is paused -->
     <button id="jump-latest-btn" type="button">
       Scroll to latest <span aria-hidden="true">&#9660;</span>
+    </button>
+
+    <button id="keep-awake-btn" type="button" aria-pressed="false">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span class="keep-awake-label">Keep screen on</span>
     </button>
 
     <!-- Both Mode Container (iframes for side-by-side or stacked view) -->
