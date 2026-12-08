@@ -352,6 +352,16 @@
                     <label for="url_uppercase">UPPERCASE TEXT</label>
                 </div>
 
+                <div class="form-group">
+                    <label for="url_keepAwake">Keep Phone Screen On</label>
+                    <select id="url_keepAwake" oninput="updateCustomURL()">
+                        <option value="">Button on phones (default)</option>
+                        <option value="true">Automatic</option>
+                        <option value="false">Off</option>
+                    </select>
+                    <small>Automatic needs no tap on an https:// link. On http:// the viewer taps anywhere once.</small>
+                </div>
+
                 <div class="checkbox-group">
                     <input type="checkbox" id="url_enableWordHighlight" checked oninput="updateCustomURL()">
                     <label for="url_enableWordHighlight">Enable Word Highlighting</label>
@@ -612,6 +622,7 @@
             document.getElementById('url_maxWidth').value = DEFAULTS.maxWidth;
             document.getElementById('url_showMenu').checked = DEFAULTS.showMenu;
             document.getElementById('url_uppercase').checked = DEFAULTS.uppercase;
+            document.getElementById('url_keepAwake').value = '';
             document.getElementById('url_enableWordHighlight').checked = DEFAULTS.enableWordHighlight;
             document.getElementById('url_transparentBg').checked = DEFAULTS.transparentBg;
             document.getElementById('url_enableWordColorOverride').checked = DEFAULTS.enableWordColorOverride;
@@ -711,6 +722,8 @@
             // Add parameters (only add when non-default to reduce URL length)
             if (!showMenu) params.append('showMenu', 'false');
             if (uppercase) params.append('uppercase', 'true');
+            const keepAwake = document.getElementById('url_keepAwake').value;
+            if (keepAwake) params.append('keepAwake', keepAwake);
             if (!enableWordHighlight) params.append('disableWordHighlight', 'true');
             if (transparentBg) params.append('transparentBg', 'true');
             if (inProgressStyle !== DEFAULTS.inProgressStyle) params.append('inProgressStyle', inProgressStyle);
@@ -1056,6 +1069,7 @@
             // Apply checkboxes (string params parsed to booleans; defaults match DEFAULTS)
             document.getElementById('url_showMenu').checked = params.showMenu !== 'false';
             document.getElementById('url_uppercase').checked = params.uppercase === 'true';
+            document.getElementById('url_keepAwake').value = ['true', 'false'].includes(params.keepAwake) ? params.keepAwake : '';
             document.getElementById('url_enableWordHighlight').checked = params.disableWordHighlight !== 'true';
             document.getElementById('url_transparentBg').checked = params.transparentBg === 'true';
 

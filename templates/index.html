@@ -231,9 +231,8 @@
         // which are always built with showMenu=false).
         if (!showMenu) {
           $('.status-container').hide();
-        } else {
-          mountKeepAwake();
         }
+        mountKeepAwake(urlParams.get('keepAwake'), showMenu);
 
         // Handle "both" mode - use iframes for side-by-side or stacked view
         if (translationMode === 'both') {
@@ -256,6 +255,7 @@
           if (showMenu) baseParams.set('jumpPill', 'true');
           baseParams.delete('audioStream');  // Parent handles audio — don't duplicate in iframes
           baseParams.delete('ttsAudio');
+          baseParams.set('keepAwake', 'false');  // Parent holds the screen on
 
           // Original transcription iframe
           const transcribeParams = new URLSearchParams(baseParams);
@@ -667,8 +667,8 @@
         #jump-latest-btn { transition: none; }
       }
 
-      /* Keep-screen-on toggle, shown by static/keep-awake.js on touch devices
-         only, and never on a bare (showMenu=false) output surface. */
+      /* Keep-screen-on toggle (static/keep-awake.js). Touch devices only; on a
+         bare (showMenu=false) surface only when the URL says keepAwake=true. */
       #keep-awake-btn {
         position: fixed;
         top: 12px;

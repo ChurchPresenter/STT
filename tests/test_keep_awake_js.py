@@ -24,7 +24,7 @@ function target() {
   };
 }
 
-function setup({ native = false, remembered = null, refuse = false } = {}) {
+function setup({ native = false, remembered = null, refuse = false, forced = false } = {}) {
   const seen = { shown: [], plays: 0, locks: [], stored: remembered };
   const doc = Object.assign(target(), { visibilityState: 'visible' });
   const video = target();
@@ -46,6 +46,7 @@ function setup({ native = false, remembered = null, refuse = false } = {}) {
     document: doc,
     storage: { getItem: () => seen.stored, setItem: (key, value) => { assert.strictEqual(key, STORAGE_KEY); seen.stored = value; } },
     NoSleep,
+    forced,
     onChange: on => seen.shown.push(on),
     warn: () => {},
   });
@@ -79,6 +80,14 @@ function setup({ native = false, remembered = null, refuse = false } = {}) {
     await tick();
     assert.strictEqual(seen.stored, '1');
     assert.strictEqual(seen.plays, 2);
+  }
+
+  {
+    const { controller, seen } = setup({ forced: true, remembered: '0' });
+    controller.resume();  // no tap needed where the browser allows it
+    await tick();
+    assert.strictEqual(controller.isActive(), true);
+    assert.strictEqual(seen.stored, '0', "a link does not overwrite the phone's own choice");
   }
 
   {

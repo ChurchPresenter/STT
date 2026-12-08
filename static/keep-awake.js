@@ -5,6 +5,10 @@
  * does not, so there NoSleep.js (static/nosleep.min.js) plays a tiny looping
  * video instead. Either one usually has to be started by a tap.
  *
+ * URL parameter keepAwake: absent = a button on touch devices, remembered per
+ * phone; "true" = on without being asked (any tap starts it where the browser
+ * insists on one); "false" = nothing.
+ *
  * `wanted` is what the viewer asked for; `active` is what the phone is actually
  * doing. The button shows `active`, so it never claims a screen is being held on
  * when the browser refused.
@@ -23,9 +27,14 @@
     var lock = null;
     var video = null;
 
-    try { wanted = env.storage.getItem(STORAGE_KEY) === '1'; } catch (e) { /* private mode */ }
+    if (env.forced) {
+      wanted = true;
+    } else {
+      try { wanted = env.storage.getItem(STORAGE_KEY) === '1'; } catch (e) { /* private mode */ }
+    }
 
     function remember() {
+      if (env.forced) return;  // the link decides; leave the phone's own choice alone
       try { env.storage.setItem(STORAGE_KEY, wanted ? '1' : '0'); } catch (e) { /* private mode */ }
     }
 
@@ -107,9 +116,12 @@
     };
   }
 
-  // Adds the button on touch devices. Mice and projector PCs get nothing.
-  function mountKeepAwake() {
-    if (!global.matchMedia || !global.matchMedia('(pointer: coarse)').matches) return;
+  function mountKeepAwake(setting, showMenu) {
+    var forced = setting === 'true';
+    if (setting === 'false' || (!forced && !showMenu)) return;
+    var touch = !!global.matchMedia && global.matchMedia('(pointer: coarse)').matches;
+    // Without the parameter, mice and projector PCs get nothing at all.
+    if (!forced && !touch) return;
     var button = document.getElementById('keep-awake-btn');
     if (!button) return;
 
@@ -119,13 +131,21 @@
     function render(on) {
       button.classList.toggle('on', on);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      button.querySelector('.keep-awake-label').textContent = on ? 'Screen stays on' : 'Keep screen on';
+      if (forced) {
+        // Only a hint, and only while a phone still needs that one tap.
+        button.querySelector('.keep-awake-label').textContent = 'Tap to keep screen on';
+        button.classList.toggle('visible', touch && !on);
+      } else {
+        button.querySelector('.keep-awake-label').textContent = on ? 'Screen stays on' : 'Keep screen on';
+        button.classList.add('visible');
+      }
     }
 
     var controller = createKeepAwake({
       navigator: global.navigator,
       document: document,
       storage: storage,
+      forced: forced,
       NoSleep: global.NoSleep,
       onChange: render,
       warn: function (message) { console.warn(message); }
@@ -137,17 +157,22 @@
     }
 
     button.addEventListener('click', controller.toggle);
-    document.addEventListener('click', onPageTap, true);
+    // touchend as well: iOS Safari does not reliably deliver click to a document
+    // for taps on plain text.
+    function listenForTaps(doc) {
+      doc.addEventListener('click', onPageTap, true);
+      doc.addEventListener('touchend', onPageTap, true);
+    }
+    listenForTaps(document);
     // "both" mode is two same-origin frames covering the page; their taps never
     // reach this document, so listen inside each as it loads.
     Array.prototype.forEach.call(document.querySelectorAll('iframe'), function (frame) {
       frame.addEventListener('load', function () {
-        try { frame.contentDocument.addEventListener('click', onPageTap, true); } catch (e) { /* cross-origin */ }
+        try { listenForTaps(frame.contentDocument); } catch (e) { /* cross-origin */ }
       });
     });
 
     render(false);
-    button.classList.add('visible');
     controller.resume();
   }
 
