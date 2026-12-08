@@ -482,7 +482,7 @@
                 <div class="settings-card">
                     <h4>🔗 Generated URL</h4>
                     <div class="url-output">
-                        <input type="text" id="customURL" onclick="this.select()" placeholder="Generated URL — or paste one here and click Recall">
+                        <input type="text" id="customURL" onclick="this.select()" oninput="followTypedURL()" placeholder="Generated URL — or paste one here to load its settings">
                         <button onclick="copyURL(this)">📋 Copy</button>
                         <button onclick="openURL()">🚀 Open</button>
                         <button onclick="recallFromURL()" title="Load the settings from the URL in this field into the builder">📥 Recall</button>
@@ -522,7 +522,7 @@
             wordHighlightColor: '#ffff00',
             alignment: 'left',
             verticalAlign: 'bottom',
-            fontFamily: 'Inter, sans-serif',
+            fontFamily: 'Arial',
             fontWeight: '400',
             lineHeight: '1.5',
             paddingTop: '20', paddingBottom: '20', paddingLeft: '20', paddingRight: '20',
@@ -912,12 +912,30 @@
 
         // Backup recall: load settings from whatever URL is in the Generated URL field
         // (paste any generated /?... URL and click Recall).
-        function recallFromURL() {
-            const val = document.getElementById('customURL').value.trim();
+        function paramsFromLink(val) {
             const qi = val.indexOf('?');
-            const params = new URLSearchParams(qi !== -1 ? val.slice(qi + 1) : val);
-            const obj = {};
-            for (const [key, value] of params.entries()) obj[key] = value;
+            return Object.fromEntries(new URLSearchParams(qi !== -1 ? val.slice(qi + 1) : val));
+        }
+
+        // The controls follow the link box as it is pasted into or edited. The box
+        // itself is left exactly as typed (and the cursor where it was): rewriting
+        // it mid-edit would fight the person typing.
+        function followTypedURL() {
+            const field = document.getElementById('customURL');
+            const typed = field.value;
+            if (!typed.includes('?')) return;  // half-typed or cleared: keep the settings
+            const params = paramsFromLink(typed.trim());
+            if (!Object.keys(params).length) return;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            applyParametersToForm(params);
+            field.value = typed;
+            field.setSelectionRange(start, end);
+            checkTtsEnabled();
+        }
+
+        function recallFromURL() {
+            const obj = paramsFromLink(document.getElementById('customURL').value.trim());
             if (!Object.keys(obj).length) {
                 showNotification('❌ No settings found in that URL', 'error');
                 return;
