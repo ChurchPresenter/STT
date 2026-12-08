@@ -15,6 +15,7 @@
     <script src="{{ url_for('static', filename='poll-fetch.js') }}"></script>
     <script src="{{ url_for('static', filename='nosleep.min.js') }}"></script>
     <script src="{{ url_for('static', filename='keep-awake.js') }}"></script>
+    <script src="{{ url_for('static', filename='follow-profile.js') }}"></script>
 
 
     <script type="text/javascript">
@@ -256,6 +257,8 @@
           baseParams.delete('audioStream');  // Parent handles audio — don't duplicate in iframes
           baseParams.delete('ttsAudio');
           baseParams.set('keepAwake', 'false');  // Parent holds the screen on
+          baseParams.delete('follow');           // Parent follows the profile
+          baseParams.delete('rev');
 
           // Original transcription iframe
           const transcribeParams = new URLSearchParams(baseParams);
@@ -368,6 +371,9 @@
             }
           }
         });
+
+        // A screen opened from a profile link picks up the admin's changes.
+        if (window.parent === window) followProfile(socket);
 
         // Client-side heartbeat — detect stale connections and force reconnect
         // iOS Safari can silently kill WebSockets without firing disconnect events

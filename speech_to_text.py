@@ -92,6 +92,7 @@ from stt.paths import safe_model_path  # noqa: F401
 from stt.coercion import coerce_bool, coerce_float, coerce_int
 from stt.server_port import DEFAULT_PORT as _DEFAULT_PORT
 from stt import server_restart as _server_restart
+from stt import url_profiles
 from stt import pair_tokens as _pair_tokens_mod
 # How a dying worker process reports itself, and why excepthooks are chained
 # rather than replaced.
@@ -5347,7 +5348,7 @@ def index():
         params = next((p["params"] for p in profiles if p["name"] == active), None)
         if params:
             from flask import redirect, url_for
-            return redirect(url_for('index', **params))
+            return redirect(url_for('index', **url_profiles.link_params(params, "/")))
 
     response = make_response(render_template("index.html"))
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
@@ -5361,11 +5362,15 @@ def profile_view(name):
     Case-insensitive; unknown names fall back to the root view."""
     from flask import redirect, url_for
     profiles, _ = get_url_builder_profiles()
-    target = (name or "").strip().lower()
-    params = next((p["params"] for p in profiles if p["name"].strip().lower() == target), None)
-    if params is None:
+    profile = url_profiles.find(profiles, name)
+    if profile is None:
         return redirect("/")
-    return redirect(url_for("index", **params))
+    return redirect(url_for("index", **url_profiles.link_params(profile["params"], "/profile/" + profile["name"])))
+
+
+def _announce_profiles_changed():
+    """Tell open screens to check whether their profile moved."""
+    socketio.emit("profiles_changed")
 
 
 @app.route("/favicon.ico")
@@ -7747,6 +7752,7 @@ def save_url_builder_profile():
 
         config["url_builder_profiles"] = profiles
         save_config(config)
+        _announce_profiles_changed()
         return jsonify({"success": True, "profiles": profiles, "active": config.get("url_builder_active", "")})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -7768,6 +7774,7 @@ def activate_url_builder_profile():
 
         config["url_builder_active"] = name
         save_config(config)
+        _announce_profiles_changed()
         return jsonify({"success": True, "active": name})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -7790,6 +7797,7 @@ def delete_url_builder_profile(name):
         if active == name:
             config["url_builder_active"] = ""
         save_config(config)
+        _announce_profiles_changed()
         return jsonify({"success": True, "profiles": new_profiles, "active": config.get("url_builder_active", "")})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
@@ -7815,6 +7823,7 @@ def save_url_builder_defaults():
         config["url_builder_profiles"] = profiles
         config["url_builder_active"] = "Default"
         save_config(config)
+        _announce_profiles_changed()
         return jsonify({"success": True, "message": "Default settings saved"})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
