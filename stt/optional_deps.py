@@ -280,6 +280,65 @@ def install_command(uv: str, python_bin: str, spec: str,
     return [uv, "pip", "install", "--python", python_bin, spec, *extra_args]
 
 
+def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
+                 timeout: int) -> Tuple[bool, List[str]]:
+    """Run the uv install for *dep*; returns (ok, last output lines). Never raises."""
+    try:
+        # As the checkout's owner when the server runs as root: stt/owner_exec.
+        r = _owner_exec.run(install_command(uv, python_bin, dep.spec, dep.extra_args(sys.platform)),
+                            owned_by=repo_dir, reclaim_dirs=(repo_dir,),
+                            cwd=repo_dir, capture_output=True, text=True,
+                            timeout=timeout, check=False,
+                            creationflags=_CREATE_NO_WINDOW)
+        return r.returncode == 0, (r.stderr or r.stdout or "").strip().splitlines()
+    except subprocess.TimeoutExpired:
+        return False, [f"timed out after {timeout}s"]
+    except Exception as e:  # noqa: BLE001 - never let this stop the server starting
+        return False, [f"{type(e).__name__}: {e}"]
+
+
+def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+    """Install the optional dep providing *module* on request (a Download & install button).
+
+    Unlike :func:`ensure` this is asked for by a person, so it ignores the skip marker
+    (a previous failure must not stop an explicit retry) and returns a message for them
+    instead of echoing to a log. Only names in OPTIONAL_DEPS are installable: the route
+    that calls this takes a module name from the network, and must never turn it into
+    an arbitrary package install.
+    """
+    from stt.self_update import find_uv
+
+    dep = next((d for d in OPTIONAL_DEPS if d.module == module), None)
+    if dep is None:
+        return False, f"{module} is not an installable optional package."
+    if module_installed(module):
+        return True, f"{dep.spec} is already installed."
+    python_bin = venv_python(repo_dir)
+    if not python_bin:
+        return False, "No .venv found to install into."
+    uv = find_uv(repo_dir)
+    if not uv:
+        return False, "uv was not found. Install manually: " + " ".join(
+            install_command("uv", python_bin, dep.spec, dep.extra_args(sys.platform)))
+    ok, detail = _run_install(uv, python_bin, dep, repo_dir, timeout)
+    if not ok:
+        return False, detail[-1] if detail else "unknown error"
+    importlib.invalidate_caches()
+    marker = os.path.join(repo_dir, ".venv", SKIP_MARKER_NAME)
+    try:
+        with open(marker, encoding="utf-8") as f:
+            failed = parse_skip_marker(f.read())
+        failed.discard(dep.spec)
+        if failed:
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write(format_skip_marker(failed))
+        else:
+            os.unlink(marker)
+    except OSError:
+        pass
+    return True, f"Installed {dep.spec}."
+
+
 def ensure(repo_dir: str,
            directory: Optional[str] = None,
            timeout: int = DEFAULT_TIMEOUT,
@@ -323,19 +382,7 @@ def ensure(repo_dir: str,
                  f"install it manually: {manual}")
             continue
         echo(f"[DEPS] {dep.setting} needs {dep.spec}, which is not installed. Installing...")
-        try:
-            # As the checkout's owner when the server runs as root: stt/owner_exec.
-            r = _owner_exec.run(install_command(uv, python_bin, dep.spec, args),
-                               owned_by=repo_dir, reclaim_dirs=(repo_dir,),
-                               cwd=repo_dir, capture_output=True, text=True,
-                               timeout=timeout, check=False,
-                               creationflags=_CREATE_NO_WINDOW)
-            ok = r.returncode == 0
-            detail = (r.stderr or r.stdout or "").strip().splitlines()
-        except subprocess.TimeoutExpired:
-            ok, detail = False, [f"timed out after {timeout}s"]
-        except Exception as e:  # noqa: BLE001 - never let this stop the server starting
-            ok, detail = False, [f"{type(e).__name__}: {e}"]
+        ok, detail = _run_install(uv, python_bin, dep, repo_dir, timeout)
 
         if ok:
             installed += 1

@@ -382,3 +382,18 @@ def test_the_real_probe_agrees_with_module_installed():
     """Defaults wired to the real thing: a stdlib module is present, a nonsense one is not."""
     assert od.RuntimeProbe("json").available() is True
     assert od.RuntimeProbe("stt_module_that_does_not_exist").available() is False
+
+
+# ─── install_module (the Download & install button) ──────────────────
+
+def test_install_module_refuses_anything_not_listed():
+    ok, message = od.install_module("os", "/nonexistent")
+    assert not ok
+    assert "not an installable" in message
+
+
+def test_install_module_without_a_venv_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(od, "module_installed", lambda name: False)
+    ok, message = od.install_module("llama_cpp", str(tmp_path))
+    assert not ok
+    assert "No .venv" in message

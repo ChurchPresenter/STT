@@ -102,6 +102,9 @@ BLOCKED_PREFIXES: Tuple[Tuple[str, str], ...] = (
     # Risk here is subprocess, not egress: the report enumerates audio devices by
     # running ffmpeg. It also has nothing to describe — a demo has no models and
     # no real install — so it is refused rather than faked.
+    # Risk is subprocess: it runs uv to install a package.
+    ("/api/models/gguf-runtime/",
+     "Installing packages is not available in the demo."),
     ("/api/diagnostics/",
      "The diagnostic report is not available in the demo."),
 )

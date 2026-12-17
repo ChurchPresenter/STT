@@ -825,9 +825,15 @@
                             <div id="gguf_runtime_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
                                 <small style="color: #ffcc00;">
                                     <strong>llama-cpp-python is not installed.</strong> You can still download a
-                                    model here, but running it in-process needs <code>pip install llama-cpp-python</code>.
+                                    model here, but running it in-process needs this package.
                                     Without it, LLM translation falls back to the NMT model.
                                 </small>
+                                <div style="margin-top: 8px;">
+                                    <button type="button" id="gguf_runtime_install_btn" class="btn btn-primary" onclick="installGgufRuntime()">
+                                        <i class="fas fa-download"></i> Download &amp; install
+                                    </button>
+                                    <small id="gguf_runtime_install_msg" style="margin-left: 8px;"></small>
+                                </div>
                             </div>
 
                             <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
@@ -3250,6 +3256,34 @@
                 document.getElementById('gguf_runtime_notice').style.display =
                     data.runtime_available === false ? '' : 'none';
             } catch (e) { /* the notice is advisory; a failed probe just leaves it hidden */ }
+        }
+
+        async function installGgufRuntime() {
+            const btn = document.getElementById('gguf_runtime_install_btn');
+            const msg = document.getElementById('gguf_runtime_install_msg');
+            if (isTranscriptionRunning) {
+                showAlert('Stop transcription before installing.', 'error');
+                return;
+            }
+            btn.disabled = true;
+            msg.textContent = 'Installing... this can take a few minutes.';
+            try {
+                const start = await fetch('/api/models/gguf-runtime/install', { method: 'POST' }).then(r => r.json());
+                if (!start.success) throw new Error(start.error || 'Install failed');
+                // Poll until the server reports a terminal state.
+                for (;;) {
+                    const st = await fetch('/api/models/gguf-runtime/status').then(r => r.json());
+                    if (st.state === 'error') throw new Error(st.message || 'Install failed');
+                    if (st.state === 'done' || st.runtime_available) break;
+                    await new Promise(res => setTimeout(res, 2000));
+                }
+                msg.textContent = '';
+                showAlert('llama-cpp-python installed.', 'success');
+                refreshGgufRuntimeNotice();
+            } catch (e) {
+                msg.textContent = 'Could not install: ' + e.message;
+                btn.disabled = false;
+            }
         }
 
         async function downloadHuggingFaceModel(modelId) {

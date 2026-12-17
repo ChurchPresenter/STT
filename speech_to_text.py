@@ -9435,6 +9435,51 @@ def list_gguf_models():
     })
 
 
+# The Download & install button for llama-cpp-python. Installing is a subprocess that can
+# run for minutes, so it runs on a thread and the page polls; one at a time, because two
+# uv installs into one venv corrupt each other.
+_gguf_runtime_install = {"state": "idle", "message": ""}
+_gguf_runtime_install_lock = threading.Lock()
+
+
+@app.route("/api/models/gguf-runtime/install", methods=["POST"])
+def install_gguf_runtime():
+    """Install llama-cpp-python on request, instead of at install time (it is a large,
+    rarely-used package). Takes no package name: only the one optional dependency
+    stt/optional_deps knows about can be installed through here."""
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    if local_llm_available():
+        return jsonify({"success": True, "state": "done", "message": "Already installed."})
+    if transcription_state.get("running"):
+        return jsonify({"success": False, "error": "Stop transcription before installing."}), 409
+    with _gguf_runtime_install_lock:
+        if _gguf_runtime_install["state"] == "installing":
+            return jsonify({"success": True, "state": "installing", "message": "Already installing."})
+        _gguf_runtime_install.update(state="installing", message="Installing llama-cpp-python...")
+
+    def _install():
+        from stt.optional_deps import install_module
+        try:
+            ok, message = install_module("llama_cpp", BUNDLE_DIR)
+        except Exception as e:  # noqa: BLE001 - the page must always see a terminal state
+            ok, message = False, f"{type(e).__name__}: {e}"
+        with _gguf_runtime_install_lock:
+            _gguf_runtime_install.update(state="done" if ok else "error", message=message)
+
+    threading.Thread(target=_install, daemon=True).start()
+    return jsonify({"success": True, "state": "installing", "message": "Installing llama-cpp-python..."})
+
+
+@app.route("/api/models/gguf-runtime/status", methods=["GET"])
+def gguf_runtime_status():
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    with _gguf_runtime_install_lock:
+        snapshot = dict(_gguf_runtime_install)
+    return jsonify({"success": True, "runtime_available": local_llm_available(), **snapshot})
+
+
 @app.route("/api/models/gguf-repo-files", methods=["GET"])
 def list_gguf_repo_files():
     """The .gguf files a HuggingFace repo publishes, with sizes, newest-first by name.
