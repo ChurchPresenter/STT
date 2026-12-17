@@ -155,6 +155,8 @@ def uv(monkeypatch, tmp_path):
     fake_run.stderr = ""
     monkeypatch.setattr(self_update, "find_uv", lambda _d: "/bin/uv")
     monkeypatch.setattr(od.subprocess, "run", fake_run)
+    # Never ask the real machine whether it has a GPU: it would pick the install index.
+    monkeypatch.setattr(od, "has_nvidia_gpu", lambda: False)
     return fake_run, calls
 
 
@@ -181,7 +183,10 @@ def test_missing_dep_is_installed(tmp_path, uv, monkeypatch):
     assert od.ensure(str(tmp_path), data, echo=lambda _m: None) == 1
     assert len(calls) == 1
     assert calls[0][:3] == ["/bin/uv", "pip", "install"]
-    assert calls[0][-1] == "llama-cpp-python>=0.3.0"
+    # The spec sits at a fixed position; Windows appends index arguments after it, so
+    # asserting it is the *last* argument made this test pass on macOS/Linux and fail on CI's
+    # Windows runner.
+    assert calls[0][5] == "llama-cpp-python>=0.3.0"
     # A clean run leaves no skip marker behind.
     assert not (tmp_path / ".venv" / od.SKIP_MARKER_NAME).exists()
 

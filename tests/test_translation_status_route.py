@@ -39,7 +39,7 @@ def _cache_stub(size=0):
 
 def call_status(live_translation, *, local_llm=None, device=None, is_ct2=False,
                 model_loaded=True, whisper_model="large-v3", trusted=(), a_pushed=None,
-                degraded=""):
+                degraded="", llm_error=None):
     """Run the route and return its JSON body as a plain dict."""
     ns = extract_definitions(
         "speech_to_text.py", ["get_translation_status", "_llm_retry_enabled"],
@@ -64,6 +64,10 @@ def call_status(live_translation, *, local_llm=None, device=None, is_ct2=False,
             "_local_translate_ms_ema": None,
             "_remote_translate_ms_ema": None,
             "_llm_device_label": lambda: "metal" if local_llm is not None else None,
+            # Why a local model is not translating, kept because the console line that
+            # says so is printed once and scrolls away.
+            "_local_llm_state": lambda: {"error": llm_error},
+            "is_local_llm_loaded": lambda: local_llm is not None,
             "_uses_local_llm": uses_local_llm,
             "is_live_translation_model_loaded": lambda: model_loaded,
             "is_live_translation_model_loading": lambda: False,
@@ -118,6 +122,20 @@ class TestLlmSession:
 
     def test_reports_where_the_llm_runs(self):
         assert call_status(LLM_LOCAL, local_llm=object())["model_device"] == "metal"
+
+    def test_reports_why_the_local_llm_is_not_translating(self):
+        """The one-time console line, kept for the status page and for remote support."""
+        err = "OSError: [WinError -1073741795] Windows Error 0xc000001d"
+        body = call_status(LLM_LOCAL, local_llm=None, llm_error=err)
+        assert body["llm_loaded"] is False
+        assert body["llm_load_error"] == err
+        assert body["llm_device"] is None
+
+    def test_a_loaded_llm_reports_no_error_and_its_device(self):
+        body = call_status(LLM_LOCAL, local_llm=object())
+        assert body["llm_loaded"] is True
+        assert body["llm_load_error"] is None
+        assert body["llm_device"] == "metal"
 
     def test_model_loaded_tracks_the_llm_not_the_nmt_model(self):
         """model_loaded must follow the engine in use, not the idle NMT one."""
