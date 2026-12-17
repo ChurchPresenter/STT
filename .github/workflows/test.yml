@@ -38,6 +38,17 @@ jobs:
           # need no ML runtime deps.
           uv venv
           uv pip install -r requirements-dev.txt certifi
+      - name: Install ffmpeg
+        # test_audio_capture runs a real ffmpeg against a bad device; without
+        # the binary those tests skip and the decode path is never exercised.
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update && sudo apt-get install -y ffmpeg ;;
+            macOS) brew install ffmpeg ;;
+            Windows) choco install ffmpeg -y --no-progress ;;
+          esac
+          ffmpeg -version | head -1
       - name: Lint
         run: uv run ruff check .
       - name: Type check (stt/ package)

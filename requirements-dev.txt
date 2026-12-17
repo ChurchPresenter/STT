@@ -12,3 +12,7 @@ mypy>=1.10
 # IANA timezone database — CI runs on windows-2022, which has no system tz database,
 # so the timezone resolution tests cannot load a zone name without it.
 tzdata>=2024.1
+
+# Real engine.io packet classes, so test_engineio_compat exercises the patch against
+# the library it patches instead of skipping. Pure Python, no ML deps.
+python-engineio>=4.0
