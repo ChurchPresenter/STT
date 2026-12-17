@@ -864,3 +864,12 @@ class TestDeferredCatchup:
         c.arm()
         assert c.due(False, 1000) is False
         assert c.due(False, 1600) is True
+
+
+def test_missing_minor_version_link_target_is_recovered_like_a_refused_junction():
+    """uv's other spelling of the same failed link step (a half-written store)."""
+    msg = ("command failed (2): uv python install 3.11 — last output: error: Missing "
+           "expected target directory for Python minor version link at "
+           "<home>\\AppData\\Roaming\\uv\\python\\cpython-3.11.15-windows-x86_64-none")
+    assert watchdog._is_untrusted_mount_error(msg)
+    assert not watchdog._is_untrusted_mount_error("command failed (2): network unreachable")

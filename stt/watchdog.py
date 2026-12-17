@@ -1254,9 +1254,15 @@ def _pick_mingit_asset(assets, machine):
 
 
 def _is_untrusted_mount_error(msg):
-    """True for Windows' 'untrusted mount point' failure (os error 448) — see
-    the UV_PYTHON_FALLBACK_DIR comment for the scenarios that raise it."""
-    return "untrusted mount point" in msg or "os error 448" in msg
+    """True when uv extracted the interpreter but could not create the store's
+    minor-version link: Windows' 'untrusted mount point' (os error 448) — see the
+    UV_PYTHON_FALLBACK_DIR comment for the scenarios that raise it — or uv's
+    'Missing expected target directory for Python minor version link', the same step
+    failing because the link's target is absent (a half-written store, seen on a
+    machine with a roamed %APPDATA%). Both recover the same way: use the extracted
+    interpreter directly, else relocate the store."""
+    return ("untrusted mount point" in msg or "os error 448" in msg
+            or "minor version link" in msg)
 
 
 def _uv_default_python_store():

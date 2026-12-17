@@ -34,11 +34,12 @@ def test_pure_python_packages_are_not_listed():
         assert package not in wheel_policy.WHEEL_ONLY_PACKAGES
 
 
-def test_the_flag_is_a_single_comma_separated_value():
+def test_the_flag_is_repeated_once_per_package():
+    """An older uv rejects a comma-joined value, so each package gets its own flag."""
     args = wheel_policy.only_binary_args()
-    assert args[0] == "--only-binary"
-    assert args[1].split(",") == list(wheel_policy.WHEEL_ONLY_PACKAGES)
-    assert " " not in args[1]
+    assert args[0::2] == ["--only-binary"] * len(wheel_policy.WHEEL_ONLY_PACKAGES)
+    assert args[1::2] == list(wheel_policy.WHEEL_ONLY_PACKAGES)
+    assert not any("," in a for a in args)
 
 
 @pytest.mark.parametrize("script", ["install.sh", "install.ps1"])

@@ -52,5 +52,15 @@ def only_binary_value() -> str:
 
 
 def only_binary_args() -> List[str]:
-    """The arguments to splice into a uv/pip command line."""
-    return ["--only-binary", only_binary_value()]
+    """The arguments to splice into a uv/pip command line.
+
+    One flag per package rather than one comma-joined value. Newer uv splits a comma
+    list, but an older uv (seen in the field: a pip-installed uv on PATH ahead of the
+    one the watchdog provisions) rejects it outright with "Not a valid package or extra
+    name" and setup never gets past installing dependencies. Repeating the flag is
+    accepted by every uv and by pip.
+    """
+    args: List[str] = []
+    for package in WHEEL_ONLY_PACKAGES:
+        args += ["--only-binary", package]
+    return args
