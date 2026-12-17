@@ -458,3 +458,26 @@ def test_install_module_reports_an_install_that_still_does_not_load(monkeypatch,
     ok, message = od.install_module("llama_cpp", str(tmp_path))
     assert not ok
     assert "does not load" in message and "0xc000001d" in message
+
+
+def test_llama_cpp_is_probed_past_the_import():
+    """The wheel that crashed a Ryzen 5 5600 imported fine and died in llama_backend_init."""
+    dep = next(d for d in od.OPTIONAL_DEPS if d.module == "llama_cpp")
+    assert "llama_backend_init" in dep.probe
+
+
+def test_module_loads_runs_the_probe_after_the_import(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["code"] = cmd[2]
+
+        class R:
+            returncode, stdout, stderr = 0, "", ""
+        return R()
+
+    monkeypatch.setattr(od.subprocess, "run", fake_run)
+    assert od.module_loads("llama_cpp", "python")[0] is True
+    assert "llama_backend_init" in seen["code"]
+    od.module_loads("nonexistent_mod", "python")
+    assert "llama_backend_init" not in seen["code"]

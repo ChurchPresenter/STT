@@ -66,6 +66,9 @@ class OptionalDep(NamedTuple):
     wanted: Callable[[Mapping[str, Any]], bool]  # given the whole config
     # Extra uv arguments for a platform whose plain PyPI release cannot be installed.
     extra_args: Callable[[str], List[str]] = lambda _platform: []
+    # Python run after the import, with the imported module bound to ``m``. For a package
+    # whose import succeeds and whose first native call is what fails on this CPU.
+    probe: str = ""
 
 
 def _wants_local_llm(config: Mapping[str, Any]) -> bool:
@@ -126,6 +129,10 @@ OPTIONAL_DEPS: Sequence[OptionalDep] = (
         setting='live_translation.llm.provider = "local"',
         wanted=_wants_local_llm,
         extra_args=_llama_cpp_args,
+        # An unsupported instruction (Windows 0xc000001d) is not hit at import: the
+        # wheel imports fine and dies in llama_backend_init, which is the first thing
+        # Llama() calls. Observed on a Ryzen 5 5600 with a prebuilt Windows wheel.
+        probe="m.llama_backend_init()",
     ),
 )
 
@@ -340,12 +347,15 @@ def module_loads(module: str, python_bin: str, timeout: int = 180) -> Tuple[bool
 
     :func:`module_installed` only finds the package on disk. A native build that needs a
     CPU instruction this machine lacks is present and still dies on import (Windows error
-    0xc000001d), so "installed" has to mean "loads". Done in a subprocess because that
+    0xc000001d), so "installed" has to mean "loads" — and for a package with a ``probe``,
+    "its first native call survives". Done in a subprocess because that
     failure can take the interpreter with it. torch is imported first, as the server does,
     so a CUDA build finds the runtime DLLs torch ships.
     """
+    dep = next((d for d in OPTIONAL_DEPS if d.module == module), None)
     code = ("try:\n import torch\nexcept Exception:\n pass\n"
-            "import importlib, sys\nimportlib.import_module(sys.argv[1])")
+            "import importlib, sys\nm = importlib.import_module(sys.argv[1])\n"
+            + ((dep.probe + "\n") if dep and dep.probe else ""))
     try:
         r = subprocess.run([python_bin, "-c", code, module], capture_output=True, text=True,
                            timeout=timeout, creationflags=_CREATE_NO_WINDOW, check=False)
