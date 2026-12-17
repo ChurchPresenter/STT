@@ -85,8 +85,9 @@ sentry-sdk[flask]>=2.0,<3
 # different: PyPI has NO Windows wheel, so a plain pip install compiles from source and
 # fails without Visual Studio Build Tools ("nmake ... no such file", CMAKE_C_COMPILER
 # not set). Model Manager > LLM Translation Models has a Download & install button
-# that uses the prebuilt CPU wheel, as does the startup check when the config asks for
-# a local GGUF; by hand:
+# that installs the prebuilt wheel (the CUDA 12.4 build when there is an NVIDIA GPU,
+# otherwise CPU), as does the startup check when the config asks for a local GGUF.
+# By hand:
 #   pip install llama-cpp-python --only-binary=:all: \
 #     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 # For acceleration:

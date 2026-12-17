@@ -105,16 +105,39 @@ def test_install_command_targets_the_venv_interpreter():
 
 
 def test_windows_gets_the_prebuilt_wheel_and_never_a_source_build():
-    args = od.OPTIONAL_DEPS[0].extra_args("win32")
+    args = od._llama_cpp_args("win32", nvidia=False)
     assert args[:2] == ["--only-binary", "llama-cpp-python"]
     assert od.LLAMA_CPP_WINDOWS_INDEX in args
     cmd = od.install_command("uv", "py", "llama-cpp-python>=0.3.0", args)
     assert cmd[-len(args):] == args
 
 
+def test_windows_with_an_nvidia_card_gets_the_cuda_wheel():
+    args = od._llama_cpp_args("win32", nvidia=True)
+    assert od.LLAMA_CPP_WINDOWS_CUDA_INDEX in args
+    assert od.LLAMA_CPP_WINDOWS_INDEX not in args
+    assert args[:2] == ["--only-binary", "llama-cpp-python"]
+
+
+def test_gpu_detection_is_what_the_registered_dep_uses(monkeypatch):
+    monkeypatch.setattr(od, "has_nvidia_gpu", lambda: True)
+    assert od.LLAMA_CPP_WINDOWS_CUDA_INDEX in od.OPTIONAL_DEPS[0].extra_args("win32")
+
+
+def test_no_nvidia_smi_means_no_gpu(monkeypatch):
+    monkeypatch.setattr(od.shutil, "which", lambda name: None)
+    assert od.has_nvidia_gpu() is False
+
+
+def test_package_name_strips_the_version_spec():
+    assert od._package_name("llama-cpp-python>=0.3.0") == "llama-cpp-python"
+    assert od._package_name("pkg[extra]==1.0") == "pkg"
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_other_platforms_keep_the_plain_install(platform):
     assert od.OPTIONAL_DEPS[0].extra_args(platform) == []
+    assert od._llama_cpp_args(platform, nvidia=True) == []
 
 
 # ─── ensure() ────────────────────────────────────────────────────────
@@ -397,3 +420,41 @@ def test_install_module_without_a_venv_says_so(tmp_path, monkeypatch):
     ok, message = od.install_module("llama_cpp", str(tmp_path))
     assert not ok
     assert "No .venv" in message
+
+
+def _fake_installed_dep(monkeypatch, tmp_path, loads, uv_runs):
+    """A venv with the package present; `loads` answers each import check in turn."""
+    py = tmp_path / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    py.mkdir(parents=True)
+    (py / ("python.exe" if os.name == "nt" else "python3")).write_text("")
+    answers = list(loads)
+    monkeypatch.setattr(od, "module_installed", lambda name: True)
+    monkeypatch.setattr(od, "module_loads", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr("stt.self_update.find_uv", lambda repo: "/bin/uv")
+    monkeypatch.setattr(od, "_run_install",
+                        lambda uv, py_, dep, repo, timeout, reinstall=False:
+                        (uv_runs.append(reinstall) or (True, [])))
+
+
+def test_install_module_treats_a_package_that_will_not_load_as_broken(monkeypatch, tmp_path):
+    runs = []
+    _fake_installed_dep(monkeypatch, tmp_path, [(False, "illegal instruction"), (True, "")], runs)
+    ok, message = od.install_module("llama_cpp", str(tmp_path))
+    assert ok, message
+    assert runs == [True]  # reinstalled, not reported healthy
+
+
+def test_install_module_leaves_a_working_install_alone(monkeypatch, tmp_path):
+    runs = []
+    _fake_installed_dep(monkeypatch, tmp_path, [(True, "")], runs)
+    ok, message = od.install_module("llama_cpp", str(tmp_path))
+    assert ok and runs == []
+    assert "already installed" in message
+
+
+def test_install_module_reports_an_install_that_still_does_not_load(monkeypatch, tmp_path):
+    runs = []
+    _fake_installed_dep(monkeypatch, tmp_path, [(False, "x"), (False, "0xc000001d")], runs)
+    ok, message = od.install_module("llama_cpp", str(tmp_path))
+    assert not ok
+    assert "does not load" in message and "0xc000001d" in message

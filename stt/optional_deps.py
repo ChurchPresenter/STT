@@ -31,6 +31,8 @@ import argparse
 import importlib.util
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -83,10 +85,34 @@ def _wants_local_llm(config: Mapping[str, Any]) -> bool:
 LLAMA_CPP_WINDOWS_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
 
 
-def _llama_cpp_args(platform: str) -> List[str]:
-    if platform.startswith("win"):
-        return ["--only-binary", "llama-cpp-python", "--extra-index-url", LLAMA_CPP_WINDOWS_INDEX]
-    return []
+# With an NVIDIA GPU the same index family has a CUDA build, and it is the one worth having:
+# an 8B model on a CPU cannot keep up with live captions. It is 0.3.4 — the newest prebuilt
+# Windows CUDA wheel there is — and carries cubins for sm_50 through sm_90, Pascal included
+# (checked against the 0.3.4 cu124 wheel by reading its fatbinary). It links the CUDA 12
+# runtime that torch ships, which the server loads first (see get_local_llm).
+LLAMA_CPP_WINDOWS_CUDA_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cu124"
+
+
+def has_nvidia_gpu() -> bool:
+    """True when ``nvidia-smi`` exists and reports at least one card. Never raises."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return False
+    try:
+        r = subprocess.run([exe, "-L"], capture_output=True, text=True, timeout=15,
+                           creationflags=_CREATE_NO_WINDOW, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and "GPU" in (r.stdout or "")
+
+
+def _llama_cpp_args(platform: str, nvidia: Optional[bool] = None) -> List[str]:
+    if not platform.startswith("win"):
+        return []
+    if nvidia is None:
+        nvidia = has_nvidia_gpu()
+    index = LLAMA_CPP_WINDOWS_CUDA_INDEX if nvidia else LLAMA_CPP_WINDOWS_INDEX
+    return ["--only-binary", "llama-cpp-python", "--extra-index-url", index]
 
 
 # The plain PyPI wheel is the right thing to install unattended on every platform:
@@ -280,12 +306,24 @@ def install_command(uv: str, python_bin: str, spec: str,
     return [uv, "pip", "install", "--python", python_bin, spec, *extra_args]
 
 
+def _package_name(spec: str) -> str:
+    """``llama-cpp-python>=0.3.0`` -> ``llama-cpp-python``."""
+    return re.split(r"[<>=!~\[;\s]", spec, maxsplit=1)[0]
+
+
 def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
-                 timeout: int) -> Tuple[bool, List[str]]:
-    """Run the uv install for *dep*; returns (ok, last output lines). Never raises."""
+                 timeout: int, reinstall: bool = False) -> Tuple[bool, List[str]]:
+    """Run the uv install for *dep*; returns (ok, last output lines). Never raises.
+
+    ``reinstall`` replaces a copy that is present but does not load. Only that package:
+    uv's bare ``--reinstall`` reinstalls everything in the venv.
+    """
+    args = dep.extra_args(sys.platform)
+    if reinstall:
+        args = [*args, "--reinstall-package", _package_name(dep.spec)]
     try:
         # As the checkout's owner when the server runs as root: stt/owner_exec.
-        r = _owner_exec.run(install_command(uv, python_bin, dep.spec, dep.extra_args(sys.platform)),
+        r = _owner_exec.run(install_command(uv, python_bin, dep.spec, args),
                             owned_by=repo_dir, reclaim_dirs=(repo_dir,),
                             cwd=repo_dir, capture_output=True, text=True,
                             timeout=timeout, check=False,
@@ -295,6 +333,30 @@ def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
         return False, [f"timed out after {timeout}s"]
     except Exception as e:  # noqa: BLE001 - never let this stop the server starting
         return False, [f"{type(e).__name__}: {e}"]
+
+
+def module_loads(module: str, python_bin: str, timeout: int = 180) -> Tuple[bool, str]:
+    """Whether *python_bin* can actually import *module*, asked in a child process.
+
+    :func:`module_installed` only finds the package on disk. A native build that needs a
+    CPU instruction this machine lacks is present and still dies on import (Windows error
+    0xc000001d), so "installed" has to mean "loads". Done in a subprocess because that
+    failure can take the interpreter with it. torch is imported first, as the server does,
+    so a CUDA build finds the runtime DLLs torch ships.
+    """
+    code = ("try:\n import torch\nexcept Exception:\n pass\n"
+            "import importlib, sys\nimportlib.import_module(sys.argv[1])")
+    try:
+        r = subprocess.run([python_bin, "-c", code, module], capture_output=True, text=True,
+                           timeout=timeout, creationflags=_CREATE_NO_WINDOW, check=False)
+    except subprocess.TimeoutExpired:
+        return False, f"importing {module} timed out after {timeout}s"
+    except OSError as e:
+        return False, f"{type(e).__name__}: {e}"
+    if r.returncode == 0:
+        return True, ""
+    lines = (r.stderr or r.stdout or "").strip().splitlines()
+    return False, lines[-1] if lines else f"exit code {r.returncode}"
 
 
 def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
@@ -311,18 +373,25 @@ def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -
     dep = next((d for d in OPTIONAL_DEPS if d.module == module), None)
     if dep is None:
         return False, f"{module} is not an installable optional package."
-    if module_installed(module):
-        return True, f"{dep.spec} is already installed."
     python_bin = venv_python(repo_dir)
     if not python_bin:
         return False, "No .venv found to install into."
+    broken = False
+    if module_installed(module):
+        loads, why = module_loads(module, python_bin)
+        if loads:
+            return True, f"{dep.spec} is already installed."
+        broken = True  # present but unusable: replace it rather than report it healthy
     uv = find_uv(repo_dir)
     if not uv:
         return False, "uv was not found. Install manually: " + " ".join(
             install_command("uv", python_bin, dep.spec, dep.extra_args(sys.platform)))
-    ok, detail = _run_install(uv, python_bin, dep, repo_dir, timeout)
+    ok, detail = _run_install(uv, python_bin, dep, repo_dir, timeout, reinstall=broken)
     if not ok:
         return False, detail[-1] if detail else "unknown error"
+    loads, why = module_loads(module, python_bin)
+    if not loads:
+        return False, f"{dep.spec} installed but does not load on this machine: {why}"
     importlib.invalidate_caches()
     marker = os.path.join(repo_dir, ".venv", SKIP_MARKER_NAME)
     try:
