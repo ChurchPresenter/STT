@@ -54,4 +54,6 @@ jobs:
         # serially, which dominated the feedback loop. Worker *processes*,
         # so tests that manipulate process-global state stay isolated.
         # pytest-cov aggregates the workers' data; the ratchet is unchanged.
-        run: uv run pytest -n auto --cov --cov-report=term --cov-fail-under=63
+        # -rs: name every skipped test and why. A bare "19 skipped" cannot be told
+        # apart from tests that quietly stopped running (a missing tool, a fixture).
+        run: uv run pytest -n auto -rs --cov --cov-report=term --cov-fail-under=63
