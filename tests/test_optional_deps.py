@@ -104,6 +104,19 @@ def test_install_command_targets_the_venv_interpreter():
                    "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.0"]
 
 
+def test_windows_gets_the_prebuilt_wheel_and_never_a_source_build():
+    args = od.OPTIONAL_DEPS[0].extra_args("win32")
+    assert args[:2] == ["--only-binary", "llama-cpp-python"]
+    assert od.LLAMA_CPP_WINDOWS_INDEX in args
+    cmd = od.install_command("uv", "py", "llama-cpp-python>=0.3.0", args)
+    assert cmd[-len(args):] == args
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_other_platforms_keep_the_plain_install(platform):
+    assert od.OPTIONAL_DEPS[0].extra_args(platform) == []
+
+
 # ─── ensure() ────────────────────────────────────────────────────────
 
 @pytest.fixture

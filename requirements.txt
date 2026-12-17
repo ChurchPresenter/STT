@@ -80,8 +80,14 @@ sentry-sdk[flask]>=2.0,<3
 #
 #   pip install llama-cpp-python
 #
-# The PyPI wheel is CPU-only on every platform, which works and is the safe default
-# (a caption is short — measured p50 19 output tokens). For acceleration:
+# The PyPI wheel is CPU-only on Linux and has Metal on macOS ARM, which works and is
+# the safe default (a caption is short — measured p50 19 output tokens). Windows is
+# different: PyPI has NO Windows wheel, so a plain pip install compiles from source and
+# fails without Visual Studio Build Tools ("nmake ... no such file", CMAKE_C_COMPILER
+# not set). install.ps1 installs the prebuilt CPU wheel; by hand:
+#   pip install llama-cpp-python --only-binary=:all: \
+#     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+# For acceleration:
 #   macOS ARM  — the PyPI wheel already includes Metal
 #   CUDA       — needs a matching prebuilt wheel, the same pattern as torch above:
 #                pip install llama-cpp-python \

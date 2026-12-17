@@ -62,6 +62,8 @@ class OptionalDep(NamedTuple):
     spec: str                                    # requirement string, for uv
     setting: str                                 # the config that asks for it
     wanted: Callable[[Mapping[str, Any]], bool]  # given the whole config
+    # Extra uv arguments for a platform whose plain PyPI release cannot be installed.
+    extra_args: Callable[[str], List[str]] = lambda _platform: []
 
 
 def _wants_local_llm(config: Mapping[str, Any]) -> bool:
@@ -74,6 +76,19 @@ def _wants_local_llm(config: Mapping[str, Any]) -> bool:
     return uses_local_llm(config.get("live_translation") or {})
 
 
+# PyPI publishes no Windows wheel for llama-cpp-python, so uv/pip fall back to compiling
+# the sdist, which fails on any machine without Visual Studio Build Tools (CMake: "nmake
+# ... no such file", CMAKE_C_COMPILER not set). The project's own prebuilt CPU wheel index
+# needs no compiler; --only-binary makes a miss fail fast instead of starting a build.
+LLAMA_CPP_WINDOWS_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
+
+
+def _llama_cpp_args(platform: str) -> List[str]:
+    if platform.startswith("win"):
+        return ["--only-binary", "llama-cpp-python", "--extra-index-url", LLAMA_CPP_WINDOWS_INDEX]
+    return []
+
+
 # The plain PyPI wheel is the right thing to install unattended on every platform:
 # it is CPU-only except on macOS ARM, where it already includes Metal, and a caption
 # is short enough for CPU to be viable (measured p50 19 output tokens). A CUDA build
@@ -84,6 +99,7 @@ OPTIONAL_DEPS: Sequence[OptionalDep] = (
         spec="llama-cpp-python>=0.3.0",
         setting='live_translation.llm.provider = "local"',
         wanted=_wants_local_llm,
+        extra_args=_llama_cpp_args,
     ),
 )
 
@@ -253,14 +269,15 @@ def read_config(directory: str) -> dict:
         return {}
 
 
-def install_command(uv: str, python_bin: str, spec: str) -> List[str]:
+def install_command(uv: str, python_bin: str, spec: str,
+                    extra_args: Sequence[str] = ()) -> List[str]:
     """The uv invocation that installs *spec* into *python_bin*'s environment.
 
     ``--python`` is explicit for the same reason update_server.sh passes it: bare
     ``uv`` commands can decide to build a project environment of their own, and
     the one that must be modified is the venv the server will be launched from.
     """
-    return [uv, "pip", "install", "--python", python_bin, spec]
+    return [uv, "pip", "install", "--python", python_bin, spec, *extra_args]
 
 
 def ensure(repo_dir: str,
@@ -295,7 +312,8 @@ def ensure(repo_dir: str,
     uv = find_uv(repo_dir)
     installed = 0
     for dep in missing:
-        manual = " ".join(install_command(uv or "uv", python_bin, dep.spec))
+        args = dep.extra_args(sys.platform)
+        manual = " ".join(install_command(uv or "uv", python_bin, dep.spec, args))
         if dep.spec in failed:
             echo(f"[DEPS] {dep.spec} is missing and a previous install failed; "
                  f"not retrying automatically. To retry: rm {marker} && {manual}")
@@ -307,7 +325,7 @@ def ensure(repo_dir: str,
         echo(f"[DEPS] {dep.setting} needs {dep.spec}, which is not installed. Installing...")
         try:
             # As the checkout's owner when the server runs as root: stt/owner_exec.
-            r = _owner_exec.run(install_command(uv, python_bin, dep.spec),
+            r = _owner_exec.run(install_command(uv, python_bin, dep.spec, args),
                                owned_by=repo_dir, reclaim_dirs=(repo_dir,),
                                cwd=repo_dir, capture_output=True, text=True,
                                timeout=timeout, check=False,

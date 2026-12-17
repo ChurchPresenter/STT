@@ -249,6 +249,27 @@ function Install-PythonDeps {
     }
 }
 
+# --- Optional: in-process LLM translation ---------------------------
+# PyPI ships llama-cpp-python as source only on Windows, so a plain pip install
+# tries to compile it and fails on any machine without Visual Studio Build Tools.
+# The project's own prebuilt CPU wheel needs no compiler. Optional and best-effort:
+# a failure here never fails the install, because the "endpoint" provider needs
+# nothing extra.
+function Install-LlamaCpp {
+    Print-Status "Installing llama-cpp-python (optional, prebuilt CPU wheel)..."
+    $wheelIndex = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
+    if (Test-Command "uv") {
+        & uv pip install --python $PYTHON_BIN llama-cpp-python --only-binary llama-cpp-python --extra-index-url $wheelIndex
+    } else {
+        & $PYTHON_BIN -m pip install llama-cpp-python --only-binary llama-cpp-python --extra-index-url $wheelIndex
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Print-Warning "llama-cpp-python was not installed. Local LLM translation will be unavailable; everything else works."
+    } else {
+        Print-Success "llama-cpp-python installed"
+    }
+}
+
 # --- Verify installation --------------------------------------------
 function Verify-PythonDeps {
     Print-Status "Verifying Python installation..."
@@ -396,6 +417,7 @@ function Main {
         Install-Uv
         Create-Venv
         Install-PythonDeps
+        Install-LlamaCpp
         Verify-PythonDeps
         Verify-Scripts
         Setup-TaskScheduler
