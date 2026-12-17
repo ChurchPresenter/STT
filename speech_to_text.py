@@ -104,6 +104,7 @@ from stt import fd_limit as _fd_limit
 from stt import display_clear as _display_clear
 # What may appear in an operator's support report, by allowlist.
 from stt import diagnostics as _diagnostics
+from stt import support_session as _support_session
 from stt import hq_audio as _hq_audio
 from stt import model_disk as _model_disk
 from stt import engineio_compat as _engineio_compat
@@ -5437,6 +5438,15 @@ def _control_params(keep_blank=False):
     return merge_request_params(body, request.form, request.args, keep_blank=keep_blank)
 
 
+#: The one remote-support session, if any. See stt/support_session.py.
+_support_sessions = _support_session.SupportSessions()
+
+
+def _support_token():
+    """The support token this request carries, from its header or cookie."""
+    return request.headers.get("X-Support-Token") or request.cookies.get("support_session") or ""
+
+
 def _request_origin():
     """Where this request came from (local / lan / tunnel) and its real client IP.
 
@@ -5462,6 +5472,16 @@ def check_ip_whitelist():
         return True
 
     import ipaddress
+
+    # A support session's token grants what its level allows, and only while the operator
+    # has the session open. Checked first so a helper never needs the admin password.
+    try:
+        _tok = _support_token()
+        if _tok and _support_sessions.authorize(
+                _tok, _request_origin().client_ip, request.method, request.path):
+            return True
+    except RuntimeError:
+        pass  # no request context (a background caller): nothing to authorise
 
     # First check if password authentication is enabled
     password_auth_config = config.get("web_server", {}).get("password_auth", {})
@@ -11844,6 +11864,148 @@ def tunnel_stop():
         print("[TUNNEL] Stopped")
     _note_access_detail("tunnel stopped" if was_running else "tunnel already stopped")
     return jsonify(_tunnel_status_payload())
+
+
+# --- Remote support -------------------------------------------------------
+#
+# A time-limited, operator-approved alternative to handing out the admin password
+# through the tunnel. The rules live in stt/support_session.py; this is the wiring.
+
+_support_started_tunnel = False
+_support_expiry_timer = None
+
+
+def _support_close_if_over():
+    """Close the tunnel this session opened once the session has ended.
+
+    Called on the deadline and by Stop. A tunnel the operator had open for their own
+    reasons is never closed here: only one that support itself started.
+    """
+    global _support_started_tunnel
+    if _support_sessions.status().get("active"):
+        return
+    if _support_started_tunnel:
+        _support_started_tunnel = False
+        _get_tunnel().stop(reason="support session ended")
+        print("[SUPPORT] Session ended; tunnel closed")
+
+
+@app.route("/api/support/start", methods=["POST"])
+def support_start():
+    """Open a support session: start the tunnel and return a one-time code.
+
+    The code is returned here and never again; status() cannot reproduce it.
+    """
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    global _support_started_tunnel, _support_expiry_timer
+    data = _control_params()
+    level = str(data.get("level") or _support_session.LEVEL_READ).lower()
+    if level not in _support_session.LEVELS:
+        return jsonify({"success": False, "error": "level must be 'read' or 'full'"}), 400
+    minutes = coerce_int(data.get("minutes"), _support_session.DEFAULT_MINUTES,
+                         lo=1, hi=_support_session.MAX_MINUTES)
+
+    tunnel_was_running = _get_tunnel().is_running()
+    resp = tunnel_start()
+    status_code = resp[1] if isinstance(resp, tuple) else resp.status_code
+    if status_code >= 400:
+        return resp
+    url = (_tunnel_status_payload() or {}).get("url")
+    if not url:
+        return jsonify({"success": False, "error": "The tunnel did not report a URL"}), 502
+
+    code, expires = _support_sessions.start(level, minutes)
+    _support_started_tunnel = _support_started_tunnel or not tunnel_was_running
+    if _support_expiry_timer is not None:
+        _support_expiry_timer.cancel()
+    _support_expiry_timer = threading.Timer(minutes * 60 + 2, _support_close_if_over)
+    _support_expiry_timer.daemon = True
+    _support_expiry_timer.start()
+    print(f"[SUPPORT] Session opened: level={level}, {minutes} min")
+    _note_access_detail(f"support session started: {level}, {minutes} min")
+    return jsonify({"success": True, "url": url, "code": code, "level": level,
+                    "minutes": minutes, "expires_at": expires})
+
+
+@app.route("/api/support/status", methods=["GET"])
+def support_status():
+    """The operator's view: level, time left, who is waiting and who is connected."""
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    return jsonify({"success": True, **_support_sessions.status()})
+
+
+@app.route("/api/support/requests/<request_id>/<decision>", methods=["POST"])
+def support_decide(request_id, decision):
+    """Accept or deny a helper waiting to connect."""
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    if decision not in ("accept", "deny"):
+        return jsonify({"success": False, "error": "unknown decision"}), 404
+    ok = _support_sessions.decide(request_id, decision == "accept")
+    if ok:
+        print(f"[SUPPORT] Request {decision}ed")
+        _note_access_detail(f"support request {decision}ed")
+    return jsonify({"success": ok}), (200 if ok else 404)
+
+
+@app.route("/api/support/stop", methods=["POST"])
+def support_stop():
+    """End the session now, revoke the helper's token, and close the tunnel if support opened it."""
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    was = _support_sessions.stop()
+    _support_close_if_over()
+    if was:
+        print("[SUPPORT] Session stopped by the operator")
+    _note_access_detail("support session stopped" if was else "no support session was open")
+    return jsonify({"success": True, "was_active": was})
+
+
+@app.route("/api/support/connect", methods=["POST"])
+def support_connect():
+    """A helper presents the code. This only creates a pending request; the operator accepts it.
+
+    Deliberately open (the helper has nothing yet) and so the one place that needs its own
+    rate limit, which SupportSessions applies per address.
+    """
+    data = request.get_json(silent=True) or {}
+    outcome, value = _support_sessions.request_access(
+        str(data.get("code") or ""), _request_origin().client_ip)
+    if outcome == "ok":
+        _note_access_detail("support request received")
+        print("[SUPPORT] A helper is asking to connect")
+        return jsonify({"success": True, "request_id": value})
+    if outcome == "locked":
+        return jsonify({"success": False, "error": "Too many wrong codes. Try again later."}), \
+            429, {"Retry-After": str(value)}
+    if outcome == "busy":
+        return jsonify({"success": False, "error": "Someone is already connected or waiting."}), 409
+    return jsonify({"success": False, "error": "Invalid or expired code."}), 403
+
+
+@app.route("/api/support/connect/<request_id>", methods=["GET"])
+def support_connect_poll(request_id):
+    """The helper polls until the operator decides; the token arrives once, on acceptance."""
+    result = _support_sessions.poll(request_id, _request_origin().client_ip)
+    response = jsonify({"success": True, **result})
+    token = result.get("token")
+    if token:
+        remaining = max(60, int(result.get("expires_at", 0) - time.time()))
+        response.set_cookie("support_session", token, max_age=remaining,
+                            httponly=True, samesite="Strict")
+    return response
+
+
+@app.route("/api/support/ping", methods=["GET"])
+def support_ping():
+    """What a helper's token currently allows. Also the read-only level's heartbeat."""
+    if not check_ip_whitelist():
+        return jsonify({"success": False, "error": "Access Denied"}), 403
+    st = _support_sessions.status()
+    return jsonify({"success": True, "active": st.get("active", False),
+                    "level": st.get("level"), "seconds_left": st.get("seconds_left", 0)})
 
 
 #: Whether transcription has run since the server started. Until it has, an

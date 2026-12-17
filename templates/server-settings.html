@@ -470,6 +470,59 @@
                     </div>
                 </div>
 
+                <!-- Remote Support Card -->
+                <div class="settings-card" id="support-block" style="border-color: var(--info);">
+                    <h4 style="flex-wrap: wrap;">
+                        <span>🛟 Remote Support</span>
+                        <span id="support-badge" style="background: var(--bg-elevated); color: var(--text-secondary); border-radius: var(--radius-sm); padding: 1px 8px; font-size: 0.78em; font-weight: 400;">Off</span>
+                        <span id="support-timer" style="font-size: 0.78em; font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums;"></span>
+                    </h4>
+                    <div style="font-size: 0.82em; color: var(--text-secondary); margin-bottom: 10px;">
+                        Let someone help from outside your network without giving them the server password.
+                        This opens the Cloudflare tunnel and gives you a one-time code to pass to them.
+                        Nothing is shared until you press <strong>Accept</strong> here, and it ends on its own
+                        when the time is up or when you press Stop.
+                    </div>
+                    <div id="support-setup">
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label for="support-level">What can they see and do?</label>
+                            <select id="support-level" onchange="updateSupportLevelHint()">
+                                <option value="read">Read-only: status and the diagnostic report (no captions, no settings)</option>
+                                <option value="full">Full access: also change settings (like the admin password does)</option>
+                            </select>
+                            <small id="support-level-hint" style="color: var(--text-secondary);"></small>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label for="support-minutes">For how long?</label>
+                            <select id="support-minutes">
+                                <option value="30">30 minutes</option>
+                                <option value="60" selected>1 hour</option>
+                                <option value="120">2 hours</option>
+                                <option value="240">4 hours</option>
+                            </select>
+                        </div>
+                        <button type="button" id="support-start-btn" onclick="startSupport()" class="btn-save" style="background: var(--success-solid); flex: 0 0 auto; width: auto; margin: 0 0 10px 0; padding: 6px 14px;">▶️ Start support session</button>
+                    </div>
+                    <div id="support-live" style="display: none;">
+                        <div style="margin-bottom: 10px;">
+                            <div style="font-size: 0.8em; color: var(--text-secondary);">Send them this link and code:</div>
+                            <a id="support-url" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-family: monospace; font-size: 0.88em;"></a>
+                            <div id="support-code" style="font-family: monospace; font-size: 1.6em; letter-spacing: 0.15em; margin: 6px 0;"></div>
+                            <button type="button" onclick="copySupport(this)" class="btn-save" style="background: var(--accent); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;">📋 Copy link and code</button>
+                            <div id="support-code-gone" style="display: none; font-size: 0.8em; color: var(--text-secondary); margin-top: 6px;">The code is shown only when the session starts. Stop and start again for a new one.</div>
+                        </div>
+                        <div id="support-pending" style="display: none; margin-bottom: 10px;"></div>
+                        <div id="support-connected" style="display: none; margin-bottom: 10px;"></div>
+                        <button type="button" id="support-stop-btn" onclick="stopSupport()" class="btn-save" style="background: var(--danger-solid); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;">⏹ Stop and revoke</button>
+                    </div>
+                    <div id="support-error" style="display: none; color: var(--danger); font-size: 0.82em; margin-top: 10px; word-break: break-word;"></div>
+                    <div class="warning-box" style="margin-top: 10px;">
+                        ⚠️ Only give the code to someone you trust, and only press Accept when you expect them.
+                        <strong>Full access</strong> includes settings that hold passwords, such as the network-share
+                        login. Everything they do appears in <a href="/logs?origin=tunnel" style="color: inherit; text-decoration: underline;">the logs</a>.
+                    </div>
+                </div>
+
                 <!-- API Endpoints Card -->
                 <div class="settings-card" style="border-color: var(--info);">
                     <h4>🔌 API Endpoints</h4>
@@ -925,6 +978,122 @@
                 loadTunnelStatus();
             }
         }
+
+        // ---- Remote support ----
+        let _supportCode = null;
+        let _supportUrl = null;
+        let _supportPoll = null;
+
+        function updateSupportLevelHint() {
+            const full = document.getElementById('support-level').value === 'full';
+            document.getElementById('support-level-hint').textContent = full
+                ? 'They could change any setting, including ones that hold passwords.'
+                : 'They can look at status and the diagnostic report, nothing else.';
+        }
+
+        function supportError(msg) {
+            const el = document.getElementById('support-error');
+            el.textContent = msg || '';
+            el.style.display = msg ? '' : 'none';
+        }
+
+        function renderSupport(st) {
+            const live = !!st.active;
+            document.getElementById('support-setup').style.display = live ? 'none' : '';
+            document.getElementById('support-live').style.display = live ? '' : 'none';
+            const badge = document.getElementById('support-badge');
+            badge.textContent = !live ? 'Off' : (st.connected ? 'Connected' : 'Waiting');
+            document.getElementById('support-timer').textContent = live
+                ? `${st.level === 'full' ? 'full access' : 'read-only'} · ${Math.floor(st.seconds_left / 60)}m ${st.seconds_left % 60}s left` : '';
+            if (!live) {
+                _supportCode = null;
+                if (_supportPoll) { clearInterval(_supportPoll); _supportPoll = null; }
+                return;
+            }
+            document.getElementById('support-code').textContent = _supportCode || '••••-••••';
+            document.getElementById('support-code-gone').style.display = _supportCode ? 'none' : '';
+            const urlEl = document.getElementById('support-url');
+            urlEl.textContent = _supportUrl || '';
+            urlEl.href = _supportUrl || '#';
+
+            const pend = document.getElementById('support-pending');
+            pend.innerHTML = '';
+            (st.pending || []).forEach(p => {
+                const row = document.createElement('div');
+                row.className = 'danger-box';
+                row.style.marginBottom = '6px';
+                row.append(`Someone at ${p.ip} is asking to connect. `);
+                const yes = document.createElement('button');
+                yes.type = 'button'; yes.textContent = 'Accept';
+                yes.className = 'btn-save'; yes.style.cssText = 'background: var(--success-solid); width: auto; margin: 0 6px 0 0; padding: 4px 12px;';
+                yes.onclick = () => decideSupport(p.id, 'accept');
+                const no = document.createElement('button');
+                no.type = 'button'; no.textContent = 'Deny';
+                no.className = 'btn-save'; no.style.cssText = 'background: var(--danger-solid); width: auto; margin: 0; padding: 4px 12px;';
+                no.onclick = () => decideSupport(p.id, 'deny');
+                row.append(yes, no);
+                pend.appendChild(row);
+            });
+            pend.style.display = (st.pending || []).length ? '' : 'none';
+            const con = document.getElementById('support-connected');
+            con.textContent = st.connected ? `Connected: ${st.connected_ip}. Press Stop to cut them off at any time.` : '';
+            con.style.display = st.connected ? '' : 'none';
+        }
+
+        async function loadSupportStatus() {
+            try {
+                const st = await fetch('/api/support/status').then(r => r.json());
+                if (st.success === false) return;
+                renderSupport(st);
+                if (st.active && !_supportPoll) _supportPoll = setInterval(loadSupportStatus, 3000);
+            } catch (e) { /* the card is advisory; a failed poll leaves it as it was */ }
+        }
+
+        async function startSupport() {
+            const btn = document.getElementById('support-start-btn');
+            btn.disabled = true;
+            supportError('');
+            btn.textContent = '⏳ Starting the tunnel...';
+            try {
+                const resp = await fetch('/api/support/start', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        level: document.getElementById('support-level').value,
+                        minutes: parseInt(document.getElementById('support-minutes').value, 10),
+                    }),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) throw new Error(data.error || 'Could not start');
+                _supportCode = data.code;
+                _supportUrl = data.url;
+                await loadSupportStatus();
+            } catch (e) {
+                supportError('Could not start support: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '▶️ Start support session';
+            }
+        }
+
+        async function decideSupport(id, decision) {
+            await fetch(`/api/support/requests/${encodeURIComponent(id)}/${decision}`, { method: 'POST' });
+            loadSupportStatus();
+        }
+
+        async function stopSupport() {
+            await fetch('/api/support/stop', { method: 'POST' });
+            _supportCode = null;
+            await loadSupportStatus();
+            if (typeof loadTunnelStatus === 'function') loadTunnelStatus();
+        }
+
+        function copySupport(btn) {
+            if (!_supportUrl || !_supportCode) return;
+            copyEndpoint(`${_supportUrl}\nCode: ${_supportCode}`, btn);
+        }
+
+        updateSupportLevelHint();
+        loadSupportStatus();
 
         function copyTunnelUrl(btn) {
             if (!_tunnelUrl) return;

@@ -105,6 +105,8 @@ BLOCKED_PREFIXES: Tuple[Tuple[str, str], ...] = (
     # Risk is subprocess: it runs uv to install a package.
     ("/api/models/gguf-runtime/",
      "Installing packages is not available in the demo."),
+    ("/api/support/",
+     "Remote support is not available in the demo."),
     ("/api/diagnostics/",
      "The diagnostic report is not available in the demo."),
 )
