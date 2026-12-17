@@ -9127,6 +9127,11 @@ def get_translation_status():
         # model that translated rather than the NMT model standing by.
         "llm_provider": (_llm_cfg.get("provider") or "endpoint") if _using_llm else None,
         "llm_model": _status_model if _using_llm else None,
+        # Why a local model is not translating, when it is not. Printed once to a console
+        # that scrolls on, so it is kept here for the status page and for a support helper.
+        "llm_load_error": (_local_llm_state().get("error") if (_using_llm and _llm_local) else None),
+        "llm_loaded": (is_local_llm_loaded() if (_using_llm and _llm_local) else None),
+        "llm_device": (_llm_device_label() if (_using_llm and _llm_local) else None),
         "llm_endpoint": (_llm_cfg.get("endpoint") or "") if (_using_llm and not _llm_local) else None,
         # ...and *how* it runs it. On an offloaded session these settings live only
         # on this box, so without them the paired machine's transcript records which
@@ -13933,6 +13938,7 @@ def get_diagnostic_report():
     ram_bytes = hw.get("ram_bytes") or 0
     vram_bytes = hw.get("vram_bytes") or 0
     report = _diagnostics.build_report(
+        local_llm=_local_llm_state(),
         versions={
             "app": SERVER_DISPLAY_VERSION,
             "commit": SERVER_COMMIT or "(installer build)",
@@ -19859,6 +19865,7 @@ def _translate_via_remote(text, source_lang, target_lang, endpoint,
 _local_llm = None
 _local_llm_path = ""        # file the resident model was loaded from
 _local_llm_failed = False   # a load that failed once; do not retry per caption
+_local_llm_error = ""       # why: the one-time line a console loses, kept for status/support
 _local_llm_lock = threading.Lock()
 
 # Held across a generation, not just a load. A llama.cpp context is not reentrant: two
@@ -19941,7 +19948,7 @@ def get_local_llm(llm_cfg_override=None):
     one pip dependency and one model file, which is what makes LLM translation
     workable on a fresh Windows/Linux/macOS install where nothing else is present.
     """
-    global _local_llm, _local_llm_failed, _local_llm_path, _llm_passthrough_captions
+    global _local_llm, _local_llm_failed, _local_llm_path, _llm_passthrough_captions, _local_llm_error
     if not local_llm_available():
         # Counted here rather than in the probe: this is the call a caption makes, so this
         # is the only place the number means "captions that went out untranslated".
@@ -19968,6 +19975,7 @@ def get_local_llm(llm_cfg_override=None):
         print(f"[LLM-LOCAL] model file not found ({path or 'unset'}); "
               "download it in the Model Manager")
         _local_llm_failed = True
+        _local_llm_error = f"model file not found: {os.path.basename(path) or 'unset'}"
         return None
 
     if _local_llm_failed:
@@ -20000,10 +20008,12 @@ def get_local_llm(llm_cfg_override=None):
                 verbose=False,
             )
             _local_llm_path = path
+            _local_llm_error = ""
             print(f"[LLM-LOCAL] loaded {os.path.basename(path)}")
         except Exception as e:
             print(f"[LLM-LOCAL] load failed: {e}")
             _local_llm_failed = True
+            _local_llm_error = f"{type(e).__name__}: {e}"
             if "libcudart" in str(e) or "cudart64" in str(e):
                 # The CUDA build of llama-cpp-python links against the CUDA runtime,
                 # which torch already ships in site-packages/nvidia/. Importing torch
@@ -20042,11 +20052,31 @@ def _llm_device_label():
     return "cpu"
 
 
+def _local_llm_state():
+    """What a support helper needs to see about the in-process LLM, with no caption in it."""
+    llm_cfg = config.get("live_translation", {}).get("llm") or {}
+    local = (llm_cfg.get("provider") or "endpoint").strip().lower() == "local"
+    if not local:
+        return {}
+    error = _local_llm_error
+    if not error and not local_llm_available():
+        error = "llama-cpp-python is not installed"
+    return {
+        "provider": "local",
+        "model": llm_cfg.get("gguf_file") or os.path.basename(llm_cfg.get("gguf_path") or "") or None,
+        "loaded": _local_llm is not None,
+        "device": _llm_device_label(),
+        "passthrough_captions": _llm_passthrough_captions,
+        "error": error or None,
+    }
+
+
 def unload_local_llm():
     """Release the in-process model, and allow a later load to be retried."""
-    global _local_llm, _local_llm_failed, _local_llm_path
+    global _local_llm, _local_llm_failed, _local_llm_path, _local_llm_error
     with _local_llm_lock:
         _local_llm_failed = False
+        _local_llm_error = ""
         _local_llm_path = ""
         if _local_llm is not None:
             _local_llm = None

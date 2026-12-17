@@ -519,3 +519,34 @@ def test_the_faster_whisper_tokenizer_rule_stays_in_its_own_family(tmp_path):
 def test_tts_and_panns_directories_are_no_longer_invisible(dir_name, files):
     """.onnx and .pth were not recognised as weights, so these classified as None."""
     assert diagnostics.infer_family(dir_name, files) is not None
+
+
+# --- local LLM section ----------------------------------------------------
+
+
+def test_local_llm_state_appears_with_its_load_error_redacted_and_capped():
+    err = "OSError: [WinError -1073741795] Windows Error 0xc000001d " + "x" * 400
+    report = _report(local_llm={"provider": "local", "model": "aya.gguf", "loaded": False,
+                                "device": None, "passthrough_captions": 41, "error": err,
+                                "caption": "never copied", "path": "C:\\Users\\Sam\\m.gguf"})
+    section = report["local_llm"]
+    assert section["loaded"] is False and section["passthrough_captions"] == 41
+    assert len(section["error"]) <= diagnostics.LOCAL_LLM_ERROR_MAX
+    assert "0xc000001d" in section["error"]
+    assert "caption" not in section and "path" not in section  # allowlist, not copy
+
+
+def test_home_paths_in_the_llm_error_are_redacted():
+    report = _report(local_llm={"error": "cannot open C:\\Users\\Sam\\.stt\\models\\m.gguf"})
+    assert "Sam" not in report["local_llm"]["error"]
+
+
+def test_report_without_a_local_llm_has_no_section():
+    assert "local_llm" not in _report()
+    assert "Local LLM" not in diagnostics.format_report_text(_report(local_llm={}))
+
+
+def test_local_llm_section_is_rendered_in_the_text_report():
+    text = diagnostics.format_report_text(
+        _report(local_llm={"provider": "local", "loaded": False, "error": "load failed"}))
+    assert "## Local LLM" in text and "error: load failed" in text

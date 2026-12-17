@@ -362,13 +362,14 @@ def build_report(
     audio_devices: Sequence[str],
     transcription_state: Mapping[str, Any],
     log_lines: Sequence[str],
+    local_llm: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Assemble the report. Every section is already-redacted plain data.
 
     ``transcription_state`` is filtered to the fields that describe the run
     rather than copied wholesale, because it also carries the current caption.
     """
-    return {
+    report = {
         "generated": "on request by the operator; not sent anywhere automatically",
         "versions": dict(versions),
         "platform": dict(platform),
@@ -393,6 +394,26 @@ def build_report(
         },
         "log_tail": list(log_lines),
     }
+    if local_llm:
+        report["local_llm"] = summarise_local_llm(local_llm)
+    return report
+
+
+#: Fields of the in-process LLM's state that may appear in a report. The load error is the
+#: reason this section exists: it is printed once, when the first caption tries to load the
+#: model, and is otherwise gone from a console that has scrolled on. It carries a library's
+#: message and a file path, never a caption, and is home-path redacted and capped.
+LOCAL_LLM_FIELDS = ("provider", "model", "loaded", "device", "passthrough_captions")
+LOCAL_LLM_ERROR_MAX = 300
+
+
+def summarise_local_llm(state: Mapping[str, Any]) -> Dict[str, Any]:
+    """The allowlisted subset of the local LLM's state, with its error redacted."""
+    out: Dict[str, Any] = {key: state.get(key) for key in LOCAL_LLM_FIELDS if key in state}
+    error = state.get("error")
+    if error:
+        out["error"] = redact_home_paths(str(error))[:LOCAL_LLM_ERROR_MAX]
+    return out
 
 
 def format_report_text(report: Mapping[str, Any]) -> str:
@@ -427,6 +448,13 @@ def format_report_text(report: Mapping[str, Any]) -> str:
     if devices:
         out.append("## Audio devices")
         out.extend(f"  {d}" for d in devices)
+        out.append("")
+
+    local_llm = report.get("local_llm") or {}
+    if local_llm:
+        out.append("## Local LLM")
+        for name, value in local_llm.items():
+            out.append(f"  {name}: {value}")
         out.append("")
 
     state = report.get("transcription_state") or {}
