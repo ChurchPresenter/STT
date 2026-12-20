@@ -18134,7 +18134,8 @@ def _note_display_epoch(db_name, epoch):
 
 def _current_display_epoch():
     """What every caption payload carries so a client notices a Clear: the marker id, 0 if none."""
-    if _display_epoch_state["db"] != transcription_state.get("db_name"):
+    # A lost or busy Manager keeps the last epoch: reporting 0 reads as a Clear to clients (STT-3A).
+    if _display_epoch_state["db"] != _ts_get("db_name", _display_epoch_state["db"]):
         return 0
     return _display_epoch_state["epoch"]
 
@@ -18356,7 +18357,7 @@ def get_new_entries(limit_override=None):
     global _db_cache
 
     # Get database name from shared transcription state
-    current_db_name = transcription_state.get("db_name")
+    current_db_name = _ts_get("db_name")
 
     # Debug logging (uncomment to trace issues)
     # import sys; print(f"[GET_ENTRIES] db_name={current_db_name}, exists={os.path.exists(current_db_name) if current_db_name else 'N/A'}", file=sys.stderr, flush=True)
