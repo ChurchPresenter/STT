@@ -639,7 +639,10 @@ class TestOpenFailureReachesTheCaller:
             cap.stop()
         message = str(excinfo.value)
         assert "exit code" in message, message
-        assert "Error opening input" in message, message
+        # The wording differs by ffmpeg version (4.4 has no "Error opening input"),
+        # but its own account always names the device it could not open.
+        reason = message.split("exit code", 1)[1]
+        assert "/nonexistent/device.wav" in reason, message
         assert "ffmpeg version" not in message, "the build banner is not a diagnosis"
 
     def test_a_source_that_opens_does_not_raise(self, tmp_path):
