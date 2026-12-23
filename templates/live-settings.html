@@ -603,6 +603,15 @@
 
                 <div class="slider-container">
                     <div class="slider-label">
+                        <label for="early_release_passes">Early Release of Complete Sentences</label>
+                        <span class="slider-value"><span id="earlyReleaseValue">0</span></span>
+                    </div>
+                    <input type="range" id="early_release_passes" min="0" max="6" value="0" step="1" oninput="document.getElementById('earlyReleaseValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">0 = off. A sentence ending in . ? or ! is shown after this many repeats instead of waiting for the threshold above. 2 is faster, with shorter captions</div>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
                         <label for="fuzzy_duplicate_threshold">Fuzzy Duplicate Threshold</label>
                         <span class="slider-value"><span id="fuzzyThresholdValue">0.85</span></span>
                     </div>
@@ -1133,6 +1142,8 @@
             document.getElementById('phraseValue').textContent = config.audio?.phrase_timeout || 2;
             document.getElementById('same_output_threshold').value = config.audio?.same_output_threshold || 7;
             document.getElementById('sameOutputValue').textContent = config.audio?.same_output_threshold || 7;
+            document.getElementById('early_release_passes').value = config.audio?.early_release_passes || 0;
+            document.getElementById('earlyReleaseValue').textContent = config.audio?.early_release_passes || 0;
             document.getElementById('fuzzy_duplicate_threshold').value = config.audio?.fuzzy_duplicate_threshold || 0.85;
             document.getElementById('fuzzyThresholdValue').textContent = config.audio?.fuzzy_duplicate_threshold || 0.85;
             document.getElementById('min_words').value = config.audio?.min_words || 0;
@@ -1320,6 +1331,7 @@
                         phrase_timeout: parseFloat(document.getElementById('phrase_timeout').value),
                         language: document.getElementById('live_language').value,
                         same_output_threshold: parseInt(document.getElementById('same_output_threshold').value),
+                        early_release_passes: parseInt(document.getElementById('early_release_passes').value),
                         fuzzy_duplicate_threshold: parseFloat(document.getElementById('fuzzy_duplicate_threshold').value),
                         min_words: parseInt(document.getElementById('min_words').value),
                         loudness_normalization: {

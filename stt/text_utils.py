@@ -406,7 +406,7 @@ def is_fuzzy_duplicate(new_sentence: str, saved_sentences: Sequence[str], thresh
     return False
 
 
-def remove_overlapping_prefix(new_text: str, previous_text: str, min_overlap_words: int = 3) -> str:
+def remove_overlapping_prefix(new_text: str, previous_text: str, min_overlap_words: int = 3, log: bool = True) -> str:
     """
     Remove overlapping prefix from new_text if it matches the end of previous_text.
 
@@ -422,6 +422,7 @@ def remove_overlapping_prefix(new_text: str, previous_text: str, min_overlap_wor
         new_text: The new text to check
         previous_text: The previously saved text
         min_overlap_words: Minimum words to consider as overlap (default 3)
+        log: Print what was removed; off for the live line, which is re-checked every pass
 
     Returns:
         new_text with overlapping prefix removed, or original if no overlap
@@ -448,11 +449,13 @@ def remove_overlapping_prefix(new_text: str, previous_text: str, min_overlap_wor
             # Found overlap - return text after the overlap
             remaining = ' '.join(new_words[overlap_len:])
             if remaining.strip():
-                print(f"[OVERLAP] Removed {overlap_len} words: '{new_prefix[:40]}...'", flush=True)
+                if log:
+                    print(f"[OVERLAP] Removed {overlap_len} words: '{new_prefix[:40]}...'", flush=True)
                 return remaining
             else:
                 # Entire new text was overlap - return empty
-                print("[OVERLAP] Entire text was overlap, skipping", flush=True)
+                if log:
+                    print("[OVERLAP] Entire text was overlap, skipping", flush=True)
                 return ""
 
     return new_text

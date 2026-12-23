@@ -35,6 +35,7 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 # The extracted logic modules are fully annotated — keep them that way.
 module = [
+    "stt.early_release",
     "stt.text_utils",
     "stt.digital_silence",
     "stt.formatting",

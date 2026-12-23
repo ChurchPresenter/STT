@@ -104,6 +104,7 @@ from stt import fd_limit as _fd_limit
 from stt import display_clear as _display_clear
 # What may appear in an operator's support report, by allowlist.
 from stt import diagnostics as _diagnostics
+from stt import early_release as _early_release
 from stt import support_session as _support_session
 from stt import hq_audio as _hq_audio
 from stt import model_disk as _model_disk
@@ -3353,6 +3354,7 @@ class WhisperLiveTranscriber:
         same_output_threshold=7,
         no_speech_thresh=0.45,
         send_last_n_segments=10,
+        early_release_passes=0,
     ):
         """
         Initialize the transcriber.
@@ -3362,9 +3364,11 @@ class WhisperLiveTranscriber:
             same_output_threshold: Number of repeated outputs before finalizing (default 7)
             no_speech_thresh: Threshold for filtering no-speech segments (default 0.45)
             send_last_n_segments: Number of recent segments to keep (default 10)
+            early_release_passes: Repeats needed for a complete sentence, 0 = off (stt/early_release.py)
         """
         self.RATE = sample_rate
         self.same_output_threshold = same_output_threshold
+        self.early_release_passes = early_release_passes
         self.no_speech_thresh = no_speech_thresh
         self.send_last_n_segments = send_last_n_segments
 
@@ -3564,7 +3568,8 @@ class WhisperLiveTranscriber:
             self.end_time_for_same_output = None
 
         # Finalize last segment if repeated enough times
-        if self.same_output_count >= self.same_output_threshold:
+        if self.same_output_count >= _early_release.repeats_needed(
+                self.current_out, self.same_output_threshold, self.early_release_passes):
             if self.current_out:
                 completed = {
                     'start': self.timestamp_offset,
@@ -22302,6 +22307,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                     live_transcriber = WhisperLiveTranscriber(
                         sample_rate=16000,
                         same_output_threshold=same_output_threshold,
+                        early_release_passes=coerce_int(audio_config.get("early_release_passes"), 0, lo=0, hi=25),
                     )
                     print(f"[INIT] WhisperLiveTranscriber initialized (same_output_threshold={same_output_threshold})")
 
@@ -23168,6 +23174,9 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             phrase_timeout = new_config["audio"].get(
                                                 "phrase_timeout", phrase_timeout
                                             )
+                                            live_transcriber.early_release_passes = coerce_int(
+                                                new_config["audio"].get("early_release_passes"),
+                                                live_transcriber.early_release_passes, lo=0, hi=25)
                                             if "pending_buffer" in new_config["audio"]:
                                                 _pb_cfg = new_config["audio"]["pending_buffer"]
                                                 pending_buffer_enabled = _pb_cfg.get("enabled", pending_buffer_enabled)
@@ -24197,7 +24206,11 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                     _stabilize = process_config.get("audio", {}).get("stabilize_live_text", True)
                                     _stable_current = _hyp_buffer.stabilize(_raw_current) if _stabilize else _raw_current
                                     _stable_word_count = len(_stable_current.split())
-                                    current_text = _stable_current
+                                    # The rolling buffer can hear saved words again; without this
+                                    # they show a second time in front of the new ones.
+                                    current_text = (remove_overlapping_prefix(_stable_current, saved_sentences[-1], log=False)
+                                                    if saved_sentences else _stable_current)
+                                    _repeated_words = _stable_word_count - len(current_text.split())
                                     if pending_remainder:
                                         current_text = (pending_remainder + " " + current_text).strip()
                                     if current_text:
@@ -24218,7 +24231,8 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             _conf_words = live_transcriber._last_seg_confidence.get('words', [])
                                             # Keep confidences aligned to the (possibly truncated) shown words
                                             _live_update["live_word_confidences"] = (
-                                                _conf_words[:_stable_word_count] if _stabilize else _conf_words)
+                                                _conf_words[_repeated_words:_stable_word_count] if _stabilize
+                                                else _conf_words[_repeated_words:])
                                         transcription_state.update(_live_update)
 
                                         # Throttled partial snapshot (is_final=0): the row's own
@@ -24274,6 +24288,9 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                                     last_partial_text = current_text
                                                 except Exception as _p_err:
                                                     print(f"[PARTIAL] Snapshot write failed: {_p_err}", flush=True)
+                                    elif _early_release.live_line_is_stale(
+                                            current_text, bool(result.get('completed_segments')) or _repeated_words > 0):
+                                        transcription_state.update({"live_text": "", "live_start": 0, "live_end": 0})
 
                                 except Exception as transcribe_error:
                                     print(f"[ERROR] Transcription failed: {transcribe_error}")

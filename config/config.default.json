@@ -88,6 +88,8 @@
     "_autostart_comment": "Automatically begin live microphone transcription as soon as the server starts, without needing the UI Start button. The worker still loads the model and self-selects the default device.",
     "same_output_threshold": 7,
     "_same_output_threshold_comment": "Number of repeated outputs before text is finalized. Lower = faster finalization (3-5), Higher = more stable but slower (10-25). Default: 7",
+    "early_release_passes": 0,
+    "_early_release_passes_comment": "Save a sentence that ends in . ? or ! once it has repeated unchanged this many times, instead of waiting for same_output_threshold. 0 = off. 2 shows captions sooner and in shorter pieces.",
     "fuzzy_duplicate_threshold": 0.85,
     "_fuzzy_duplicate_threshold_comment": "Similarity threshold (0.0-1.0) for detecting duplicate sentences in live transcription. Higher = stricter matching. Default: 0.85",
     "min_words": 0,
