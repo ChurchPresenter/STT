@@ -2061,11 +2061,19 @@ class ProcessManager:
         self._no_restart = no_restart_event   # set = don't auto-restart on exit
         self._python = get_python_bin()
         self._log_fh = None
+        # One start at a time: the crash thread, the updater and the control
+        # channel all call start(), and a second one closes the log handle the
+        # first is about to hand to Popen.
+        self._start_lock = threading.Lock()
         # Windows job object binding the server's whole tree; see stt/win_job.py.
         # Unbound on POSIX, where start_new_session + killpg already do this.
         self._job = _win_job.JobResult(None, False)
 
     def start(self):
+        with self._start_lock:
+            return self._start_locked()
+
+    def _start_locked(self):
         with self.state._lock:
             if self.state.process and self.state.process.poll() is None:
                 logging.warning("[PM] STT is already running")
@@ -3703,10 +3711,10 @@ def _run_provisioning_headless(max_attempts=None):
     toolchain still heals itself without re-running a doomed install 144 times
     a day.
 
-    Only the first failure is reported. The retries are logged at warning, not
-    error: an error record becomes a Sentry issue, and one stuck machine
-    otherwise mints a fresh issue per attempt because the attempt number is in
-    the message."""
+    Only the first failure is reported, through _sentry_capture. Every log line
+    here is a warning: an error record becomes a Sentry issue of its own, which
+    duplicates the capture and, on retries, mints a fresh issue per attempt
+    because the attempt number is in the message."""
     delay, attempt = 30, 0
     while True:
         attempt += 1
@@ -3717,22 +3725,21 @@ def _run_provisioning_headless(max_attempts=None):
             # Permanent: retrying re-downloads and re-resolves every 10 minutes
             # forever on a machine that can never finish. Report once, give up,
             # and let main() park instead of exiting into a service restart.
-            logging.error(f"[SETUP] Cannot run on this computer: {e}")
+            # warning: an error record is itself a Sentry issue, and the
+            # capture below already reports this one.
+            logging.warning(f"[SETUP] Cannot run on this computer: {e}")
             _sentry_capture(e)
             raise
         except Exception as e:
             permanent = _is_permanent_dep_failure(str(e))
             if attempt == 1:
-                # No attempt counter here: it is part of the Sentry grouping key.
-                # A full disk logs at warning: an error record is itself an issue.
-                if isinstance(e, InsufficientDiskError):
-                    logging.warning(f"[SETUP] Provisioning failed: {e}")
-                else:
-                    logging.error(f"[SETUP] Provisioning failed: {e}")
+                # warning: an error record is itself a Sentry issue, so logging
+                # at error here filed every failure twice.
+                logging.warning(f"[SETUP] Provisioning failed: {e}")
                 _sentry_capture(e, fingerprint=_provision_fingerprint(e), level=_provision_level(e))
                 hint = _newer_release_hint(str(e))
                 if hint:
-                    logging.error(f"[SETUP] {hint}")
+                    logging.warning(f"[SETUP] {hint}")
             else:
                 logging.warning(f"[SETUP] Provisioning failed again (attempt {attempt}): {e}")
             if max_attempts is not None and attempt >= max_attempts:

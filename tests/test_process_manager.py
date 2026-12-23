@@ -66,3 +66,63 @@ def test_stop_when_nothing_runs(monkeypatch):
     pm = watchdog.ProcessManager(state, threading.Event())
     assert pm.stop()
     assert state.get("status") == "stopped"
+
+
+class _AnnouncingLock:
+    """A lock that says when a second caller has arrived at it."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.contended = threading.Event()
+
+    def __enter__(self):
+        if not self._lock.acquire(blocking=False):
+            self.contended.set()
+            self._lock.acquire()
+
+    def __exit__(self, *exc):
+        self._lock.release()
+
+
+def test_two_starts_at_once_launch_one_server(monkeypatch, tmp_path):
+    """A second start used to close the log handle the first was about to give
+    Popen: "I/O operation on closed file"."""
+    in_popen, release = threading.Event(), threading.Event()
+    launched = []
+
+    class FakeProc:
+        pid = 4242
+        stdin = None
+
+        def poll(self):
+            return None
+
+    def fake_popen(cmd, **kwargs):
+        launched.append(kwargs["stdout"])
+        in_popen.set()
+        assert release.wait(10)
+        assert not kwargs["stdout"].closed
+        return FakeProc()
+
+    monkeypatch.setattr(watchdog, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(watchdog.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(watchdog._win_job, "bind_process_tree",
+                        lambda pid: watchdog._win_job.JobResult(None, True))
+    monkeypatch.setattr(watchdog, "get_python_bin", lambda: sys.executable)
+    monkeypatch.setattr(watchdog, "_augmented_path", lambda: "")
+    pm = watchdog.ProcessManager(watchdog.WatchdogState(), threading.Event())
+    pm._start_lock = lock = _AnnouncingLock()
+
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(pm.start())) for _ in range(2)]
+    threads[0].start()
+    assert in_popen.wait(10)
+    threads[1].start()
+    assert lock.contended.wait(10)
+    release.set()
+    for t in threads:
+        t.join(10)
+
+    assert sorted(results) == [False, True]
+    assert len(launched) == 1
+    pm._log_fh.close()

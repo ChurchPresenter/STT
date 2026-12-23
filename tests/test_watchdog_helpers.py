@@ -468,11 +468,8 @@ class TestHeadlessProvisioningRetry:
         assert watchdog._run_provisioning_headless() is True
         assert len(captured) == 1
         assert captured[0][1]["fingerprint"][0] == "provisioning"
-        levels = [level for level, _ in records]
-        assert levels == ["error", "warning", "warning", "warning"]
-        # The attempt counter must never appear in an error, or it becomes the
-        # grouping key and one incident becomes N issues.
-        assert not any("attempt" in msg for level, msg in records if level == "error")
+        # An error record would be a second Sentry issue beside the capture.
+        assert [level for level, _ in records] == ["warning"] * 4
 
     def test_an_unsupported_platform_is_not_retried(self, monkeypatch):
         """The failure that produced this test retried a resolution that could
@@ -483,8 +480,11 @@ class TestHeadlessProvisioningRetry:
                     [watchdog.UnsupportedPlatformError("no Intel-Mac torch")],
                     sleeps)
         monkeypatch.setattr(watchdog, "_sentry_capture", captured.append)
+        errors = []
+        monkeypatch.setattr(watchdog.logging, "error", lambda msg, *a: errors.append(msg))
         with pytest.raises(watchdog.UnsupportedPlatformError):
             watchdog._run_provisioning_headless()
+        assert errors == []  # the capture is the only report
         assert sleeps == []
         assert len(captured) == 1
 
