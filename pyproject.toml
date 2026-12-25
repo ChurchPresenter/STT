@@ -36,6 +36,10 @@ ignore_missing_imports = true
 # The extracted logic modules are fully annotated — keep them that way.
 module = [
     "stt.early_release",
+    "stt.streaming_asr",
+    "stt.streaming_engine",
+    "stt.streaming_translate",
+    "stt.streaming_sidecar",
     "stt.text_utils",
     "stt.digital_silence",
     "stt.formatting",

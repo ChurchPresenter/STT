@@ -610,6 +610,12 @@
                     <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">0 = off. A sentence ending in . ? or ! is shown after this many repeats instead of waiting for the threshold above. 2 is faster, with shorter captions</div>
                 </div>
 
+                <div class="checkbox-group">
+                    <input type="checkbox" id="streaming_transcription">
+                    <label for="streaming_transcription">Streaming Transcription</label>
+                </div>
+                <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: 4px 0 12px; display: block;">Shows words as they are spoken; the two settings above then do not apply. Needs an NVIDIA GPU and SimulStreaming set up in the config file, otherwise the ordinary model is used. Takes effect at the next Start</div>
+
                 <div class="slider-container">
                     <div class="slider-label">
                         <label for="fuzzy_duplicate_threshold">Fuzzy Duplicate Threshold</label>
@@ -1142,6 +1148,7 @@
             document.getElementById('phraseValue').textContent = config.audio?.phrase_timeout || 2;
             document.getElementById('same_output_threshold').value = config.audio?.same_output_threshold || 7;
             document.getElementById('sameOutputValue').textContent = config.audio?.same_output_threshold || 7;
+            document.getElementById('streaming_transcription').checked = config.transcription?.streaming?.enabled === true;
             document.getElementById('early_release_passes').value = config.audio?.early_release_passes || 0;
             document.getElementById('earlyReleaseValue').textContent = config.audio?.early_release_passes || 0;
             document.getElementById('fuzzy_duplicate_threshold').value = config.audio?.fuzzy_duplicate_threshold || 0.85;
@@ -1325,6 +1332,9 @@
 
                 // 2. Build and save audio/VAD/performance settings
                 const settings = {
+                    transcription: {
+                        streaming: { enabled: document.getElementById('streaming_transcription').checked }
+                    },
                     audio: {
                         default_microphone: document.getElementById('audio_device').value,
                         energy_threshold: parseInt(document.getElementById('energy_threshold').value),

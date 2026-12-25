@@ -129,6 +129,21 @@ but an earlier start, within `CUTOFF_HORIZON_MS`. Payloads carry `display_epoch`
 id) and the pages treat a change like a new `session_id`. Nothing is deleted or denied, so
 exports and the File Manager keep the whole service.
 
+**Streaming captions are an optional mode, off by default, in two independent halves.**
+`transcription.streaming` replaces the rolling-buffer decoder with SimulStreaming, run as a
+child process by another interpreter (`stt/streaming_sidecar.py`, managed by
+`stt/streaming_engine.py`): words arrive once and are never revised, so
+`StreamingLiveTranscriber` closes a caption at its full stop instead of counting repeats. A
+helper that dies is restarted, and after three failures the session carries on with the
+ordinary model on the same clock. `live_translation.streaming_translation` translates the
+unfinished sentence through `/api/translate/stream`, which *continues* the English already on
+screen; `stt/streaming_translate.py` decides what may be shown, and shown words never change.
+The next sentence waits for the one before it, or the line would grow in the middle. A peer
+without the route answers 404 and captions are translated whole. `python`, `repo` and `model`
+name a program to launch, so `/api/config` refuses them: they are set in the config file only.
+**Nothing outside `unload_local_llm` may keep a strong reference to the in-process GGUF**: a
+cached one left a second 7 GB copy loading beside the first, and every caption failed.
+
 ## Configuration
 
 - `config/config.default.json` — defaults/schema. **New settings need a default entry here.**

@@ -110,6 +110,9 @@ from stt import hq_audio as _hq_audio
 from stt import model_disk as _model_disk
 from stt import engineio_compat as _engineio_compat
 from stt import caption_order as _caption_order_mod
+from stt import streaming_asr as _streaming_asr
+from stt import streaming_engine as _streaming_engine
+from stt import streaming_translate as _streaming_translate
 from stt.http_params import merge_request_params, parse_json_body as _parse_json_body
 from stt.model_disk import _CT2_MARKER, dir_has_weights, dir_is_writable, has_weight_file, is_weight_file, model_presence  # noqa: F401
 from stt import model_catalog as _model_catalog
@@ -378,6 +381,7 @@ def _lazy_import_audio():
 
 import tempfile
 import uuid
+import weakref
 import random
 
 
@@ -3684,6 +3688,55 @@ class WhisperLiveTranscriber:
         self.prev_out = ""
         self.same_output_count = 0
         self.end_time_for_same_output = None
+
+
+_STREAM_CHUNK_SECONDS = 0.25
+
+# The streaming recogniser of the session being captioned; lives in the worker process.
+_stream_asr = None
+
+
+def _start_stream_asr(process_config, should_stop):
+    """(engine, transcriber) when streaming is switched on and starts, else (None, None).
+
+    Anything short of a working recogniser means the ordinary model, said in the log: an
+    optional mode that is half set up must not cost anyone their captions.
+    """
+    global _stream_asr
+    settings = _streaming_engine.read_settings(process_config)
+    if not settings.enabled:
+        return None, None
+    problems = _streaming_engine.missing_parts(settings)
+    if problems:
+        print(f"[STREAM-ASR] not started, using the ordinary model: {'; '.join(problems)}", flush=True)
+        return None, None
+    transcriber = _streaming_asr.StreamingLiveTranscriber()
+    engine = _streaming_engine.StreamingEngine(
+        lambda lang: _streaming_engine.build_command(settings, lang),
+        transcriber.feed, transcriber.audio_end_time,
+        language=(process_config.get("audio", {}) or {}).get("language") or "auto",
+        cache_dir=os.path.join(os.path.dirname(settings.model), "triton-cache"),
+        log=lambda line: print(line, flush=True))
+    try:
+        started = engine.start(should_stop=should_stop)
+    except OSError as e:
+        print(f"[STREAM-ASR] {type(e).__name__}: {e}", flush=True)
+        started = False
+    if not started:
+        print("[STREAM-ASR] did not start, using the ordinary model", flush=True)
+        return None, None
+    # Voice detection and the music tagger use torch, which otherwise arrives with the
+    # ordinary model's loader.
+    _lazy_import_ml_libraries()
+    _stream_asr = engine
+    return engine, transcriber
+
+
+def _stop_stream_asr(grace=0.0):
+    global _stream_asr
+    engine, _stream_asr = _stream_asr, None
+    if engine is not None:
+        engine.stop(grace)
 
 
 # Use 'spawn' everywhere, not just where it is the platform default.
@@ -7069,6 +7122,8 @@ def update_config():
                 {"success": False, "error": "No configuration data provided"}
             ), 400
 
+        _streaming_engine.strip_launch_paths(new_config)
+
         # Deep merge to preserve fields not sent from frontend (like audio.backend)
         def deep_merge(base, updates):
             """Recursively merge updates into base, preserving existing fields"""
@@ -8441,6 +8496,7 @@ def get_translation_settings():
         "target_language": "en",
         "source_language": "auto",
         "translate_in_progress": False,
+        "streaming_translation": False,
         "display_mode": "translated_only",
         "translation_model": "facebook/nllb-200-distilled-600M"
     })
@@ -8499,6 +8555,8 @@ def save_translation_settings():
     # is applied below via _apply_translation_language_switch, which needs config
     # to still hold the OLD language so its old!=new side-effects (TTS, remote
     # push, client reset) fire.
+    if "streaming_translation" in data:
+        config["live_translation"]["streaming_translation"] = data["streaming_translation"] is True
     for key in ["enabled", "source_language", "translate_in_progress",
                 "display_mode", "translation_model", "use_gpu", "translation_method"]:
         if key in data:
@@ -9340,6 +9398,36 @@ def _mt_reply_fields(engine, label):
         if label:
             out["mt_model"] = label
     return out
+
+
+@app.route("/api/translate/stream", methods=["POST"])
+@_tracks_peer_work
+def translate_stream_remote():
+    """Continue a caption's translation, for a paired machine that is streaming.
+
+    Body JSON: {text, committed, target_lang, final}. ``committed`` is the English already
+    on that machine's screens; the reply always begins with it. 501 means this machine has
+    no model that can, which a server too old to have the route says with a 404.
+    """
+    if not _paired_client_ok():
+        return jsonify({"success": False, "error": "Not paired. Use the pairing flow in the Translations tab."}), 403
+    data = request.get_json() or {}
+    text = str(data.get("text") or "").strip()
+    committed = str(data.get("committed") or "").strip()
+    cfg = config.get("live_translation", {})
+    max_chars = coerce_int((cfg.get("remote", {}) or {}).get("max_text_chars"), 8000, lo=200, hi=1000000)
+    if not text or len(text) + len(committed) > max_chars:
+        return jsonify({"success": False, "error": "Text missing or too long"}), 400
+    _register_translation_client(request.remote_addr)
+    _peer_activity.record(request.remote_addr, _ACT_CAPTION, time.time())
+    answer = _continue_translation(text, committed, str(data.get("target_lang") or cfg.get("target_language", "en")),
+                                   data.get("final") is True)
+    if answer is False:
+        return jsonify({"success": False, "error": "no in-process chat model on this machine"}), 501
+    if not answer:
+        return jsonify({"success": False, "error": "no usable answer"}), 200
+    return jsonify({"success": True, "translated_text": answer, "mt_engine": MT_ENGINE_LLM,
+                    "mt_model": os.path.basename(_local_llm_path)})
 
 
 @app.route("/api/llm/summarize", methods=["POST"])
@@ -20234,6 +20322,56 @@ def _warm_local_llm(target_lang=None):
     return False
 
 
+# (weak reference to the model, its own chat template), rebuilt when the model changes.
+# Weak because a strong one outlives unload_local_llm(): the weights stay resident, the next
+# load puts a second copy beside them, and every caption then fails for want of GPU memory.
+_llm_formatter = (lambda: None, None)
+
+
+def _continue_translation(text, committed, target_lang, final):
+    """The English line for ``text`` that begins with ``committed``, from this box's model.
+
+    None when there is no answer; False when this machine cannot do it at all (no
+    in-process chat model), so a caller can stop asking.
+    """
+    global _llm_formatter
+    llm_cfg = config.get("live_translation", {}).get("llm") or {}
+    style = _llm_prompt_style(llm_cfg.get("prompt_style"), llm_cfg.get("gguf_repo"),
+                              llm_cfg.get("gguf_file"), llm_cfg.get("gguf_path"))
+    if DEMO or not _uses_local_llm(config.get("live_translation", {})) or not _llm_uses_system_prompt(style):
+        return False
+    llm = get_local_llm()
+    if llm is None:
+        return None
+    system_prompt = _llm_system_prompt(
+        llm_cfg.get("system_prompt") or _DEFAULT_LLM_SYSTEM_PROMPT, target_lang, TRANSLATION_LANGUAGES)
+    max_tokens = coerce_int(llm_cfg.get("max_tokens"), 160, lo=16, hi=1024)
+    budget, counter = _llm_budget_for(llm_cfg, system_prompt, max_tokens)
+    if not _llm_input_fits(text + " " + committed, budget, counter=counter):
+        return None
+    try:
+        if _llm_formatter[0]() is not llm:
+            from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+            _piece = llm._model.token_get_text
+            _llm_formatter = (weakref.ref(llm), Jinja2ChatFormatter(
+                template=llm.metadata["tokenizer.chat_template"],
+                eos_token=_piece(llm.token_eos()), bos_token=""))
+        prompt = _llm_formatter[1](messages=_llm_chat_messages(text, system_prompt)).prompt + committed
+        with _local_llm_gen_lock:
+            out = llm.create_completion(prompt=prompt, temperature=0.0, max_tokens=max_tokens if final else 24,
+                                        stop=["<turn|>", "<end_of_turn>", "\n"])
+        raw = committed + out["choices"][0]["text"]
+    except Exception as e:
+        print(f"[STREAM-MT] generation failed ({type(e).__name__}: {e})")
+        return None
+    if not final:
+        return " ".join(raw.split()) or None
+    clean, reason = _llm_check(raw, text, target_lang)
+    if clean is None:
+        print(f"[STREAM-MT] finished line rejected ({reason})")
+    return clean
+
+
 def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                        llm_cfg_override=None, return_raw=False):
     """Translate one caption with an LLM. Returns the caption, or None to fall back.
@@ -20961,7 +21099,7 @@ def emit_translated_entries():
                                 ctx_char_ratio = (len(context_prefix) + 1) / max(1, len(text_to_translate))
 
                         _call = functools.partial(
-                            _translate_fresh_caption, text_to_translate, original_text,
+                            _translate_caption, text_to_translate, original_text,
                             num_ctx_sentences, ctx_char_ratio, _want_conf_cycle or _n_alt_cycle > 0,
                             _n_alt_cycle, source_lang, target_lang)
                         if _offload_concurrent:
@@ -21075,6 +21213,13 @@ def emit_translated_entries():
                 translated_segments, _order_pending, time.time(),
                 coerce_float(trans_config.get("in_order_hold_seconds"),
                              _caption_order_mod.DEFAULT_HOLD_SECONDS, lo=0.0, hi=120.0))
+            if _stream_mt_enabled():
+                with _stream_mt_lock:
+                    for _seg in translated_segments:
+                        _stream_mt.finished(_seg["original_text"])
+                    _stream_line = _stream_mt.line()
+            else:
+                _stream_line = ""
             for _event in _caption_order.drain_events():
                 print(f"[CAPTION-ORDER] {_event}", flush=True)
 
@@ -21085,7 +21230,17 @@ def emit_translated_entries():
             # Suppress on the SOURCE text — a source-language hallucination that
             # gets translated first would otherwise slip past a check on the
             # translated string. Also covers the music-detected gate.
-            if not _live_preview_suppressed(in_progress):
+            if _stream_line:
+                in_progress_translation = {
+                    "original_text": in_progress,
+                    "translated_text": _stream_line,
+                    "is_translated": True,
+                    "start": _ts_get("live_start", 0),
+                    "end": _ts_get("live_end", 0),
+                    "completed": False,
+                    "segment_id": None,
+                }
+            elif not _live_preview_suppressed(in_progress):
                 should_translate_ip = (trans_config.get("translate_in_progress", False)
                                        and not _whisper_translation_active and not DEMO)
                 if should_translate_ip:
@@ -21162,6 +21317,99 @@ _translation_backfill = BackfillAttempts()
 _offload_jobs = _OffloadJobs()
 # Keeps emit_translated_entries' caption list append-only (stt/caption_order.py).
 _caption_order = _caption_order_mod.EmissionOrder()
+
+
+# The sentence being spoken, translated as it goes (stt/streaming_translate.py).
+_stream_mt = _streaming_translate.StreamingTranslation()
+_stream_mt_lock = threading.Lock()
+_stream_mt_state = {"unsupported_until": 0.0, "scope": None}
+
+
+def _stream_mt_enabled():
+    lt = config.get("live_translation", {})
+    return bool(lt.get("enabled") and lt.get("streaming_translation") is True and not DEMO
+                and lt.get("translation_method") not in ("whisper_translate", "whisper_forced_lang")
+                and time.monotonic() >= _stream_mt_state["unsupported_until"])
+
+
+def _stream_mt_ask(text, committed, target_lang, final=False):
+    """One continuation, from the paired server when there is one. None on any failure."""
+    remote = config.get("live_translation", {}).get("remote", {}) or {}
+    answer = None
+    if remote.get("enabled") and remote.get("endpoint"):
+        try:
+            endpoint = _get_remote_endpoint()
+            if not endpoint or not _check_remote_reachable(endpoint):
+                return None
+            resp = _peer_request("POST", endpoint, "/api/translate/stream", timeout=_remote_translate_timeout(),
+                                 json={"text": text, "committed": committed, "target_lang": target_lang, "final": final})
+            if resp.status_code in (404, 405, 501):
+                answer = False
+            else:
+                resp.raise_for_status()
+                data = resp.json()
+                answer = data.get("translated_text") if data.get("success") else None
+                if final and answer:
+                    _record_mt_engine(MT_ENGINE_REMOTE, peer=_session_peer_provenance(data))
+        except Exception as e:
+            print(f"[STREAM-MT] {type(e).__name__}: {e}", flush=True)
+            return None
+    else:
+        answer = _continue_translation(text, committed, target_lang, final)
+        if final and answer:
+            _record_mt_engine(MT_ENGINE_LLM)
+    if answer is False:
+        _stream_mt_state["unsupported_until"] = time.monotonic() + 300
+        print("[STREAM-MT] the translating machine cannot continue a caption; whole captions "
+              "for the next 5 minutes", flush=True)
+        return None
+    if answer and not _streaming_translate.keeps_prefix(committed, answer):
+        return None
+    return answer or None
+
+
+def _stream_mt_loop():
+    """Background: extend the live English line as words arrive."""
+    while not _server_shutting_down.is_set():
+        try:
+            asked = None
+            if _stream_mt_enabled():
+                scope = (_ts_get("session_id"), _current_display_epoch(),
+                         config.get("live_translation", {}).get("target_language", "en"))
+                live = _ts_get("live_text", "") or ""
+                if _live_preview_suppressed(live):
+                    live = ""
+                with _stream_mt_lock:
+                    if scope != _stream_mt_state["scope"]:
+                        _stream_mt.reset()
+                        _stream_mt_state["scope"] = scope
+                    asked = _stream_mt.due(live)
+                if asked is not None:
+                    answer = _stream_mt_ask(asked.source, asked.committed, scope[2])
+                    with _stream_mt_lock:
+                        if scope == _stream_mt_state["scope"]:
+                            _stream_mt.record(asked, answer)
+                    continue
+        except (BrokenPipeError, EOFError, ConnectionError):
+            return
+        except Exception as e:
+            print(f"[STREAM-MT] {type(e).__name__}: {e}", flush=True)
+            socketio.sleep(1.0)
+        socketio.sleep(0.15)
+
+
+def _translate_caption(*args):
+    """:func:`_translate_fresh_caption`, except that a caption whose beginning is already
+    on screen is continued from there. Safe on the same threads."""
+    if _stream_mt_enabled():
+        original_text, target_lang = args[1], args[-1]
+        with _stream_mt_lock:
+            shown = _stream_mt.shown_for(original_text)
+        if shown:
+            line = _stream_mt_ask(original_text, shown, target_lang, final=True)
+            if line:
+                return (line, None, *last_mt_provenance(), None)
+    return _translate_fresh_caption(*args)
 
 
 def _translate_fresh_caption(text_to_translate, original_text, num_ctx_sentences,
@@ -22420,6 +22668,10 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                             ts_backup_dir = os.path.join(ts_base_dir, ts_formatted_path) if ts_enabled else None
                             hq_target = _hq_audio.resolve_target(
                                 process_config.get("audio", {}).get("listen_stream"), True, str(device), 1)
+                            # A streaming recogniser is only as prompt as the audio it is given.
+                            _streaming = _streaming_engine.read_settings(process_config)
+                            _chunk_seconds = (_STREAM_CHUNK_SECONDS if _streaming.enabled
+                                              and not _streaming_engine.missing_parts(_streaming) else 1.0)
                             source = create_compatible_audio_source(
                                 device_name=device,
                                 sample_rate=16000,
@@ -22429,6 +22681,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                 ts_enabled=ts_enabled,
                                 hq_format=(hq_target.sample_rate, hq_target.channels) if hq_target else None,
                                 on_hq_chunk=_queue_hq_chunk,
+                                chunk_duration=_chunk_seconds,
                             )
                             # Start the ffmpeg capture (it will populate the data_queue)
                             source.start()
@@ -22557,9 +22810,15 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
 
                     try:
                         _model_load_t0 = time.perf_counter()
-                        audio_model, processor, model_type = ModelFactory.load_model(
-                            model_config, use_gpu
-                        )
+                        stream_engine, _stream_transcriber = _start_stream_asr(
+                            process_config, lambda: not is_running)
+                        if stream_engine is not None:
+                            live_transcriber = _stream_transcriber
+                            audio_model, processor, model_type = stream_engine, None, "streaming-whisper"
+                        else:
+                            audio_model, processor, model_type = ModelFactory.load_model(
+                                model_config, use_gpu
+                            )
                         _model_load_ms = round((time.perf_counter() - _model_load_t0) * 1000, 1)
                         print(f"[OK] Model loaded successfully: {model_config.get('type', 'whisper')}")
 
@@ -22589,6 +22848,10 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                             # Extract basename from custom model path
                             model_path = model_config.get("custom", {}).get("model_path", "")
                             loaded_model_name = os.path.basename(model_path) if model_path else "custom"
+
+                        if stream_engine is not None:
+                            loaded_model_name = "Streaming Whisper large-v3"
+                            _model_device = "cuda"
 
                         # Update transcription state with loaded model name
                         with _transcription_state_lock:
@@ -22960,6 +23223,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                     # Update transcription state to running - ALL initialization complete
                     _worker_stage("5/5 starting the transcription loop")
                     print("[INIT] Step 5/5: Starting transcription loop...")
+                    gate_audio = b""
                     with _transcription_state_lock:
                         transcription_state["running"] = True
                         transcription_state["status"] = "running"
@@ -23219,6 +23483,13 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                             # Get the current time in configured timezone
                             now = datetime.now(configured_timezone)
 
+                            # The ordinary model counts repeated passes, so after taking over from a
+                            # streaming one it still needs its usual second of new audio for each.
+                            if (stream_engine is None and _eof_stop_deadline is None
+                                    and 0 < data_queue.qsize() * getattr(source, "chunk_duration", 1.0) < 1.0):
+                                sleep(0.05)
+                                continue
+
                             # Pull raw recorded audio from the queue.
                             if not data_queue.empty():
                                 # Track accumulated new data for session file
@@ -23393,6 +23664,8 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             # Add audio to WhisperLive transcriber buffer (replaces old dual-buffer approach)
                                             if not skip_transcription:
                                                 live_transcriber.add_frames(data)
+                                                if stream_engine is not None:
+                                                    stream_engine.feed(data)
                                                 accumulated_new_data += data
                                     finally:
                                         _audio_queue_lock.release()
@@ -23428,12 +23701,20 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             f"[WARNING] Failed to append to session file: {e}"
                                         )
 
+                                # Levels, speech and music are judged on a second of audio, which is
+                                # what they were tuned on, however small the pieces it arrives in.
+                                if stream_engine is None:
+                                    gate_audio = accumulated_new_data
+                                else:
+                                    gate_audio = (gate_audio + accumulated_new_data)[-max(
+                                        len(accumulated_new_data), source.SAMPLE_RATE * source.SAMPLE_WIDTH):]
+
                                 # Calculate and store audio level for volume meter
                                 try:
                                     # Convert audio bytes to numpy array for level calculation
                                     audio_np = (
                                         np.frombuffer(
-                                            accumulated_new_data, dtype=np.int16
+                                            gate_audio, dtype=np.int16
                                         ).astype(np.float32)
                                         / 32768.0
                                     )
@@ -23468,8 +23749,31 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                 except Exception as e:
                                     print(f"[WARNING] Audio level calculation failed: {e}")
 
+                                if stream_engine is not None and not stream_engine.ensure_running(
+                                        process_config.get("audio", {}).get("language") or "auto"):
+                                    # It keeps failing. The ordinary model takes over from this
+                                    # moment, on the same session clock.
+                                    print("[STREAM-ASR] giving up; switching to the ordinary model", flush=True)
+                                    _heard = live_transcriber.audio_end_time()
+                                    _tail = live_transcriber.force_finalize()
+                                    if _tail:
+                                        pending_remainder = (pending_remainder + " " + _tail["text"]).strip()
+                                        pending_remainder_since = pending_remainder_since or time.time()
+                                        pending_remainder_meta = (
+                                            pending_remainder_meta[0] if pending_remainder_meta else _tail["start"],
+                                            _tail["end"], None)
+                                    _stop_stream_asr()
+                                    stream_engine = None
+                                    audio_model, processor, model_type = ModelFactory.load_model(model_config, use_gpu)
+                                    live_transcriber = WhisperLiveTranscriber(
+                                        sample_rate=16000,
+                                        same_output_threshold=same_output_threshold,
+                                        early_release_passes=coerce_int(
+                                            process_config.get("audio", {}).get("early_release_passes"), 0, lo=0, hi=25))
+                                    live_transcriber.frames_offset = live_transcriber.timestamp_offset = _heard
+
                                 # Check if audio contains speech using VAD
-                                speech_detected = has_speech(accumulated_new_data, source.SAMPLE_RATE)
+                                speech_detected = has_speech(gate_audio, source.SAMPLE_RATE)
 
                                 # Let confidently-detected music through to transcription even
                                 # when VAD would drop it. Music is always transcribed; the
@@ -23497,8 +23801,13 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             source.flush_buffer()
                                     # Skip transcription if no speech detected (but still check phrase_complete below)
                                     if not phrase_complete:
-                                        sleep(0.25)
-                                        continue
+                                        if stream_engine is None or not live_transcriber.has_pending():
+                                            sleep(0.25)
+                                            continue
+                                        # Streamed words trail the audio, so the last of a sentence
+                                        # land in the silence after it. Restart the silence clock if
+                                        # it had already run out, or nothing would close them.
+                                        phrase_time = phrase_time or now
                                 else:
                                     # Speech detected - update phrase_time
                                     phrase_time = now
@@ -23508,7 +23817,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                 audio_chunk, chunk_duration = live_transcriber.get_audio_chunk_for_processing()
 
                                 # Need at least 1 second of audio before transcribing
-                                if chunk_duration < 1.0:
+                                if chunk_duration < 1.0 and stream_engine is None:
                                     sleep(0.1)
                                     continue
 
@@ -23564,7 +23873,9 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                     # Transcribe the audio chunk and get segments with timestamps
                                     # This is key to avoiding overlaps - Whisper knows segment boundaries
                                     _infer_t0 = time.perf_counter()
-                                    segments = ModelFactory.transcribe(
+                                    # A stream has already been recognised; its words are
+                                    # collected by update_segments below.
+                                    segments = [] if stream_engine is not None else ModelFactory.transcribe(
                                         audio_model,
                                         processor,
                                         model_type,
@@ -23649,6 +23960,11 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                         except Exception as _wt_err:
                                             print(f"[WHISPER-TRANSLATE] Pass 2 error: {_wt_err}", flush=True)
 
+                                    # The rolling buffer decodes the same audio repeatedly and has to drop
+                                    # what it already saved. A stream hears it once: a repeat was spoken.
+                                    _strip_repeat = (remove_overlapping_prefix if stream_engine is None
+                                                     else lambda text, _saved, **_kw: text)
+
                                     # Update segments using Whisper-Live's approach
                                     # This finalizes all segments except the last one immediately
                                     result = live_transcriber.update_segments(segments, chunk_duration)
@@ -23686,11 +24002,11 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                                 continue
                                             # Remove overlapping prefix from previous saved text
                                             if saved_sentences:
-                                                segment_text = remove_overlapping_prefix(segment_text, saved_sentences[-1])
+                                                segment_text = _strip_repeat(segment_text, saved_sentences[-1])
                                             # The rolling buffer can re-transcribe words already held in
                                             # the pending fragment - strip those too
                                             if segment_text and pending_remainder:
-                                                segment_text = remove_overlapping_prefix(segment_text, pending_remainder)
+                                                segment_text = _strip_repeat(segment_text, pending_remainder)
                                             if not segment_text:
                                                 continue  # Entire segment was overlap
                                             batch_parts.append(segment_text)
@@ -23984,9 +24300,9 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                             _phrase_words = (finalized_segment or {}).get('words') or []
                                             # Remove overlapping prefix from previous saved text
                                             if segment_text and saved_sentences:
-                                                segment_text = remove_overlapping_prefix(segment_text, saved_sentences[-1])
+                                                segment_text = _strip_repeat(segment_text, saved_sentences[-1])
                                             if segment_text and pending_remainder:
-                                                segment_text = remove_overlapping_prefix(segment_text, pending_remainder)
+                                                segment_text = _strip_repeat(segment_text, pending_remainder)
                                             # Silence boundary: no more words are coming, so flush the
                                             # held fragment together with (or instead of) the new text
                                             if pending_remainder:
@@ -24203,12 +24519,13 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                     # segment so the live line stops rewriting itself. Held-back tail
                                     # words appear when the phrase finalizes (via the DB path). The word
                                     # confidences are truncated to match the shown prefix.
-                                    _stabilize = process_config.get("audio", {}).get("stabilize_live_text", True)
+                                    _stabilize = (stream_engine is None
+                                                  and process_config.get("audio", {}).get("stabilize_live_text", True))
                                     _stable_current = _hyp_buffer.stabilize(_raw_current) if _stabilize else _raw_current
                                     _stable_word_count = len(_stable_current.split())
                                     # The rolling buffer can hear saved words again; without this
                                     # they show a second time in front of the new ones.
-                                    current_text = (remove_overlapping_prefix(_stable_current, saved_sentences[-1], log=False)
+                                    current_text = (_strip_repeat(_stable_current, saved_sentences[-1], log=False)
                                                     if saved_sentences else _stable_current)
                                     _repeated_words = _stable_word_count - len(current_text.split())
                                     if pending_remainder:
@@ -24225,7 +24542,8 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                                         _live_update = {
                                             "live_text": current_text,
                                             "live_start": live_transcriber.timestamp_offset,
-                                            "live_end": live_transcriber.timestamp_offset + chunk_duration,
+                                            "live_end": (live_transcriber.timestamp_offset + chunk_duration if stream_engine is None
+                                                         else live_transcriber.audio_end_time()),
                                         }
                                         if hasattr(live_transcriber, '_last_seg_confidence'):
                                             _conf_words = live_transcriber._last_seg_confidence.get('words', [])
@@ -24304,6 +24622,21 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
 
                     # Clean up resources before exiting
                     print("\nCleaning up resources...")
+
+                    # The last words given to a streaming recogniser come back as it closes
+                    if stream_engine is not None:
+                        try:
+                            _stop_stream_asr(grace=3.0)
+                            _last = live_transcriber.update_segments()["completed_segments"]
+                            _tail = live_transcriber.force_finalize()
+                            _last = _last + ([_tail] if _tail else [])
+                            if _last:
+                                pending_remainder = " ".join([pending_remainder, *(x["text"] for x in _last)]).strip()
+                                pending_remainder_meta = (
+                                    pending_remainder_meta[0] if pending_remainder_meta else _last[0]["start"],
+                                    _last[-1]["end"], None)
+                        except Exception as e:
+                            print(f"[STREAM-ASR] closing words lost: {type(e).__name__}: {e}", flush=True)
 
                     # Flush any held sentence fragment so it isn't lost on stop
                     if pending_remainder:
@@ -24449,6 +24782,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                     _close_session_db(persistent_db_conn, persistent_db_cursor, db_path)
 
             main()
+            _stop_stream_asr()  # whichever way main() ended
 
             # Ensure audio source is cleaned up after main() exits
             if source:
@@ -24701,6 +25035,7 @@ def thread2_function():
 
         # Start the background task for emitting translations
         socketio.start_background_task(emit_translated_entries)
+        socketio.start_background_task(_stream_mt_loop)
 
         # Start audio streaming background tasks
         socketio.start_background_task(emit_audio_stream)

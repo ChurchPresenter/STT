@@ -203,6 +203,14 @@
                     Also translate text being typed (may cause flicker)
                 </small>
 
+                <div class="checkbox-group">
+                    <input type="checkbox" id="streaming_translation">
+                    <label for="streaming_translation">Streaming Translation</label>
+                </div>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    Translate each sentence while it is being spoken; words already shown never change. Needs a local LLM here or on the paired machine
+                </small>
+
                 <div id="nllb_remote_section">
                 <div id="local_translation_settings">
                 <div class="checkbox-group">
@@ -973,6 +981,7 @@
                     document.getElementById('target_language').value = currentSettings.target_language || 'en';
                     updateTargetLanguageLabel();
                     document.getElementById('source_language').value = currentSettings.source_language || 'auto';
+                    document.getElementById('streaming_translation').checked = currentSettings.streaming_translation === true;
                     document.getElementById('translate_in_progress').checked = currentSettings.translate_in_progress || false;
                     document.getElementById('translation_use_gpu').checked = currentSettings.use_gpu !== false;
                     document.getElementById('translation_use_fp16').checked = currentSettings.use_fp16 === true;
@@ -1172,6 +1181,7 @@
                 target_language: document.getElementById('target_language').value,
                 source_language: document.getElementById('source_language').value,
                 translate_in_progress: document.getElementById('translate_in_progress').checked,
+                streaming_translation: document.getElementById('streaming_translation').checked,
                 translation_method: document.getElementById('translation_method').value,
                 translation_model: document.getElementById('translation_model').value,
                 use_gpu: document.getElementById('translation_use_gpu').checked,

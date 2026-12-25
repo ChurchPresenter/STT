@@ -212,7 +212,21 @@
   },
   "transcription": {
     "start_stall_seconds": 600,
-    "_start_stall_seconds_comment": "How long a single startup step may make no progress before the start is reported as failed instead of showing STARTING for ever. Measured per step, not per start, so a slow model load is left alone as long as it keeps moving. 0 disables the check."
+    "_start_stall_seconds_comment": "How long a single startup step may make no progress before the start is reported as failed instead of showing STARTING for ever. Measured per step, not per start, so a slow model load is left alone as long as it keeps moving. 0 disables the check.",
+    "streaming": {
+      "enabled": false,
+      "_enabled_comment": "Recognise words as they are spoken instead of re-reading a rolling buffer. Needs an NVIDIA GPU and a separate SimulStreaming install; without one the ordinary model is used. Takes effect at the next Start",
+      "python": "",
+      "_python_comment": "Interpreter that has SimulStreaming's dependencies",
+      "repo": "",
+      "_repo_comment": "Checkout of https://github.com/ufal/SimulStreaming",
+      "model": "",
+      "_model_comment": "OpenAI-format large-v3.pt",
+      "chunk_seconds": 1.2,
+      "frame_threshold": 25,
+      "memory_mb": 6500,
+      "_memory_mb_comment": "Most GPU memory the recogniser may hold; 0 for no limit"
+    }
   },
   "audio_backup": {
     "wav_enabled": true,
@@ -408,6 +422,8 @@
     "_source_language_comment": "Source language (auto uses configured audio.language)",
     "in_order_hold_seconds": 15,
     "_in_order_hold_seconds_comment": "Seconds a finished caption waits for an earlier one still being translated, so displays only ever gain lines at the end. A caption not translated in time is left off the live display rather than inserted later (the SRT still gets it). 0 sends each as soon as it is ready",
+    "streaming_translation": false,
+    "_streaming_translation_comment": "Translate each sentence while it is still being spoken, adding words to the screen and never changing the ones shown. Needs a local LLM here or on the paired machine",
     "translate_in_progress": false,
     "_translate_in_progress_comment": "Also translate in-progress text (may cause flicker)",
     "display_mode": "translated_only",
