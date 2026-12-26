@@ -2599,7 +2599,7 @@ def _synthesize_piper_tts(text, language="en", speed=1.0):
 
     try:
         sample_rate = _tts_sample_rates.get(tts_backends.PIPER, 22050)
-        wav_bytes = _wav_container(lambda wav_file: model.synthesize(text, wav_file), sample_rate)
+        wav_bytes = _wav_container(lambda wav_file: model.synthesize_wav(text, wav_file), sample_rate)
         return wav_bytes, sample_rate, "wav"
     except Exception as e:
         print(f"[TTS ERROR] Piper synthesis failed: {e}")
@@ -2622,7 +2622,7 @@ def _synthesize_supertonic_tts(text, language="en", speed=1.0):
         voice_name = settings.get("supertonic_voice") or tts_backends.DEFAULT_SUPERTONIC_VOICE
         style = _get_supertonic_style(model, voice_name)
 
-        wav, _duration = model.synthesize(
+        wav, _duration = model.synthesize_wav(
             text,
             voice_style=style,
             lang=tts_backends.supertonic_lang(language),
