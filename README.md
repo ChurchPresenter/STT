@@ -259,3 +259,7 @@ Installation scripts are provided for all platforms:
 | Windows | `install.bat` / `install.ps1` | `start_server.bat` | `stop_server.bat` | `restart_server.bat` |
 
 On Linux, the installer can also set up a **systemd service** for auto-start on boot.
+
+## License
+
+GPL-3.0, the same as the ChurchPresenter desktop app. See [LICENSE](LICENSE).

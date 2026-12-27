@@ -415,4 +415,4 @@ For issues, questions, or feature requests:
 
 ## License
 
-See LICENSE file for details.
+GPL-3.0. See [LICENSE](LICENSE).
