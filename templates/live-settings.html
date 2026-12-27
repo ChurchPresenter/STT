@@ -1336,7 +1336,8 @@
                         streaming: { enabled: document.getElementById('streaming_transcription').checked }
                     },
                     audio: {
-                        default_microphone: document.getElementById('audio_device').value,
+                        // Empty means the list has nothing to choose; undefined is not sent
+                        default_microphone: document.getElementById('audio_device').value || undefined,
                         energy_threshold: parseInt(document.getElementById('energy_threshold').value),
                         phrase_timeout: parseFloat(document.getElementById('phrase_timeout').value),
                         language: document.getElementById('live_language').value,
@@ -2202,9 +2203,16 @@
                             select.appendChild(option);
                         });
 
-                        // Select saved device if it exists
-                        if (window.savedAudioDevice) {
-                            select.value = window.savedAudioDevice;
+                        // Select the input the recorder will open. The server matches it by
+                        // name, because card numbers change between reboots.
+                        if (data.missing_device_name) {
+                            const missing = document.createElement('option');
+                            missing.value = '';  // saving the page then leaves the saved input alone
+                            missing.textContent = data.missing_device_name + ' (not connected)';
+                            select.prepend(missing);
+                            select.value = '';
+                        } else if (data.selected_device_id || window.savedAudioDevice) {
+                            select.value = data.selected_device_id || window.savedAudioDevice;
                             // If saved device not found, keep the default selection
                             if (select.value === '') {
                                 // Find and select the default device

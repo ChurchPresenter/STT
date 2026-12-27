@@ -1096,6 +1096,22 @@ def resolve_audio_device_by_name(saved_name, devices=None):
     return FFmpegAudioCapture.resolve_device_by_name(saved_name, devices)
 
 
+def selected_device(saved_id: str, saved_name: str, devices: list) -> tuple:
+    """(device name to show as chosen, saved name that is not connected).
+
+    The settings page must show the input the recorder will open, and the recorder goes by
+    name: ``plughw:N,0`` numbers move between reboots. Showing the stale number put another
+    card in the list, and saving the page then recorded from it. A saved input that is not
+    connected is reported rather than replaced, for the same reason.
+    """
+    if saved_id and os.path.isfile(saved_id):
+        return saved_id, None
+    if saved_name:
+        found = resolve_audio_device_by_name(saved_name, devices)
+        return (found["name"], None) if found else (None, saved_name)
+    return (saved_id if any(d.get("name") == saved_id for d in devices) else None), None
+
+
 def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_dir=None, filename_format=None, filename_prefix=None, ts_enabled=True,
                                    hq_format=None, on_hq_chunk=None, chunk_duration=1.0):
     """

@@ -14695,18 +14695,22 @@ def get_audio_devices():
         return jsonify({"success": False, "error": "Access Denied"}), 403
 
     try:
-        from stt.audio_capture import list_audio_devices
+        from stt.audio_capture import list_audio_devices, selected_device
 
         # Get backend from config
         audio_config = config.get("audio", {})
         backend = audio_config.get("backend", "ffmpeg")
 
         devices = []
+        selected_id = missing_name = None
 
         # Get devices using ffmpeg
         try:
             markers = audio_config.get("deprioritize_device_markers", [])
             devices = list_audio_devices(deprioritize_markers=markers)
+            selected_id, missing_name = selected_device(
+                audio_config.get("default_microphone") or "",
+                audio_config.get("default_microphone_name") or "", devices)
             # Something polls this endpoint once a minute; only the count
             # changing is news, so the steady state goes to DEBUG.
             _log_devices = (
@@ -14767,6 +14771,8 @@ def get_audio_devices():
                 "devices": devices,
                 "default_index": 0,
                 "backend": backend,
+                "selected_device_id": selected_id,
+                "missing_device_name": missing_name,
             }
         )
 
