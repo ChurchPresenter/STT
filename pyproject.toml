@@ -37,6 +37,7 @@ ignore_missing_imports = true
 module = [
     "stt.early_release",
     "stt.speech_gate",
+    "stt.config_secrets",
     "stt.text_utils",
     "stt.digital_silence",
     "stt.formatting",

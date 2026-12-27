@@ -54,3 +54,13 @@ class TestPostIsUnchanged:
 
     def test_the_method_is_read_case_insensitively(self):
         assert refuse_reason({}, token=TOKEN, method="post") is None
+
+
+def test_the_control_route_checks_who_a_post_comes_from():
+    """The route is the POST's own gate, so it has to look before calling it a POST."""
+    from pathlib import Path
+    source = (Path(__file__).resolve().parent.parent / "speech_to_text.py").read_text(encoding="utf-8")
+    start = source.index('@app.route("/api/control/phase-mark"')
+    route = source[start:source.index("\n@app.route(", start + 1)]
+    assert 'method="POST" if request.method == "POST" and check_ip_whitelist() else "GET"' in route
+    assert route.index("check_ip_whitelist()") < route.index("_phase_mark_apply(")

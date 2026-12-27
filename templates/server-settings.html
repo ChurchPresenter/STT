@@ -252,6 +252,16 @@
                 </div>
 
                 <div class="form-group">
+                    <label for="server_password">Server Password</label>
+                    <input type="password" id="server_password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
+                    <small>For devices not on the list above, and for anyone coming in through the public tunnel. Other logged-in devices are logged out when it changes.</small>
+                    <div id="default-password-warning" class="danger-box" style="display: none; margin-top: 8px;">
+                        🔒 <strong>This server still has its original password.</strong> Anyone could guess it, so it
+                        is not accepted through the public tunnel. Type a new one here and save.
+                    </div>
+                </div>
+
+                <div class="form-group">
                     <label for="access_token">URL Access Token</label>
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <input type="text" id="access_token" name="web_server.access_token" placeholder="(disabled)" oninput="updateAccessTokenExample()" style="flex: 1;">
@@ -1342,6 +1352,8 @@
                     const whitelist = config.web_server?.settings_ip_whitelist || ['127.0.0.1', '::1', '192.168.2.0/24'];
                     document.getElementById('ip_whitelist').value = Array.isArray(whitelist) ? whitelist.join('\n') : whitelist;
                     document.getElementById('access_token').value = config.web_server?.access_token || '';
+                    document.getElementById('server_password').value = '';
+                    document.getElementById('default-password-warning').style.display = data.default_password ? '' : 'none';
                     updateAccessTokenExample();
 
                     // Database settings
@@ -1421,6 +1433,9 @@
                 }
             };
 
+            const newPassword = document.getElementById('server_password').value.trim();
+            if (newPassword) settings.web_server.password_auth = { password: newPassword };
+
             try {
                 const response = await fetch('/api/config', {
                     method: 'POST',
@@ -1430,6 +1445,11 @@
 
                 const data = await response.json();
                 if (data.success) {
+                    if (newPassword) {
+                        document.getElementById('server_password').value = '';
+                        document.getElementById('default-password-warning').style.display =
+                            newPassword.toLowerCase() === 'admin' ? '' : 'none';
+                    }
                     showAlert('✅ Settings saved successfully!\n\n⚠️ Please restart the application for changes to take effect.', 'success');
                     markClean();
                     if (window.refreshSysreqBanner) window.refreshSysreqBanner();

@@ -111,6 +111,7 @@ from stt import model_disk as _model_disk
 from stt import engineio_compat as _engineio_compat
 from stt import caption_order as _caption_order_mod
 from stt import speech_gate as _speech_gate
+from stt import config_secrets as _config_secrets
 from stt.http_params import merge_request_params, parse_json_body as _parse_json_body
 from stt.model_disk import _CT2_MARKER, dir_has_weights, dir_is_writable, has_weight_file, is_weight_file, model_presence  # noqa: F401
 from stt import model_catalog as _model_catalog
@@ -935,31 +936,26 @@ def _register_translation_client(ip, port=None):
         if port:
             _translation_client_ports[ip] = port
 
-# Generate random password if not configured
-password_auth_config = config.get("web_server", {}).get("password_auth", {})
-if password_auth_config.get("enabled", False) and not password_auth_config.get("password", ""):
+def _ensure_server_password():
+    """Give an install with password login and no password a random one, and say what it is."""
+    auth = config.get("web_server", {}).get("password_auth", {})
+    if not auth.get("enabled", False) or auth.get("password", ""):
+        return
     import secrets
     import string
-    # Generate a random 12-character password
     alphabet = string.ascii_letters + string.digits
-    random_password = ''.join(secrets.choice(alphabet) for i in range(12))
-
-    # Update config with generated password
-    if "web_server" not in config:
-        config["web_server"] = {}
-    if "password_auth" not in config["web_server"]:
-        config["web_server"]["password_auth"] = {}
-    config["web_server"]["password_auth"]["password"] = random_password
-
-    # Save config
+    auth["password"] = "".join(secrets.choice(alphabet) for _ in range(12))
     save_config(config)
 
     print("=" * 80)
     print("[AUTH] Password authentication enabled with auto-generated password:")
-    print(f"[AUTH] Password: {random_password}")
+    print(f"[AUTH] Password: {auth['password']}")
     print("[AUTH] Save this password to access settings from non-whitelisted IPs.")
-    print("[AUTH] You can change it in config.json under web_server.password_auth.password")
+    print("[AUTH] You can change it on the Server Settings page.")
     print("=" * 80)
+
+
+_ensure_server_password()
 
 
 # Timezone Helper Function
@@ -5799,6 +5795,11 @@ def password_login():
         if not configured_password:
             return jsonify({"success": False, "error": "No password configured on server"}), 500
 
+        # Everyone knows the password we used to ship, so from the internet it is no password.
+        if _request_origin().is_tunnelled and _config_secrets.is_shipped_password(configured_password):
+            return jsonify({"success": False, "error": "This server still has its original password. "
+                            "Change it on the Server Settings page, from the server's own network, first."}), 403
+
         # Verify password (constant-time to avoid leaking length/prefix via timing)
         if not secrets.compare_digest(str(provided_password), str(configured_password)):
             print(f"[AUTH] Failed login attempt from {client_ip}")
@@ -6519,7 +6520,9 @@ def control_phase_mark():
     data = _control_params(keep_blank=True)
     refused = _control_refuse_reason(
         data, token=str(config.get("web_server", {}).get("access_token") or ""),
-        method=request.method)
+        # A POST from someone already allowed in needs no key; from anyone else it is held to
+        # the same rule as a link.
+        method="POST" if request.method == "POST" and check_ip_whitelist() else "GET")
     if refused:
         return jsonify({"success": False, "error": refused}), 403
     result = _phase_mark_apply(data)
@@ -6923,7 +6926,12 @@ def get_config():
         return jsonify({"success": False, "error": "Access Denied"}), 403
 
     try:
-        return jsonify({"success": True, "config": config})
+        auth = config.get("web_server", {}).get("password_auth", {})
+        return jsonify({
+            "success": True,
+            "config": _config_secrets.masked(config),
+            "default_password": bool(auth.get("enabled")) and _config_secrets.is_shipped_password(auth.get("password")),
+        })
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
@@ -7070,6 +7078,9 @@ def update_config():
                 {"success": False, "error": "No configuration data provided"}
             ), 400
 
+        _config_secrets.drop_unchanged(new_config)
+        _prev_password = config.get("web_server", {}).get("password_auth", {}).get("password")
+
         # Deep merge to preserve fields not sent from frontend (like audio.backend)
         def deep_merge(base, updates):
             """Recursively merge updates into base, preserving existing fields"""
@@ -7106,6 +7117,12 @@ def update_config():
         # Merge new config into existing config (preserves backend and other fields)
         with _config_lock:
             config = deep_merge(config, new_config)
+        _ensure_server_password()
+        if config.get("web_server", {}).get("password_auth", {}).get("password") != _prev_password:
+            # Whoever knew the old password is logged out, except the person changing it.
+            with auth_sessions_lock:
+                for _tok in [t for t in auth_sessions if t != request.cookies.get("auth_session")]:
+                    del auth_sessions[_tok]
 
         # Live transcription requires temperature 0: nonzero output varies between
         # re-transcription passes, so same_output_threshold finalization never
@@ -7201,7 +7218,7 @@ def update_config():
             {
                 "success": True,
                 "message": message,
-                "config": config,
+                "config": _config_secrets.masked(config),
                 "needs_restart": needs_restart,
                 "restart_reason": restart_reason,
             }
@@ -7243,6 +7260,7 @@ def reset_config():
         if not _restore_config_from_template("reset config to defaults"):
             return jsonify({"success": False, "error": "Default config template is missing; cannot reset."}), 500
         config = load_config()
+        _ensure_server_password()
 
         # Send config update through queue
         try:
@@ -7253,7 +7271,7 @@ def reset_config():
         response_data = {
             "success": True,
             "message": 'Configuration reset to defaults. Use "Restart Transcription" button to apply changes.',
-            "config": config,
+            "config": _config_secrets.masked(config),
             "needs_restart": True,
         }
 
@@ -8459,7 +8477,7 @@ def get_translation_settings():
 
     return jsonify({
         "success": True,
-        "settings": trans_config,
+        "settings": _config_secrets.masked(trans_config),
         "translation_count": translation_count,
         # Back-compat: the active engine's list (older callers read this directly).
         "available_languages": languages_by_method.get(active_method, languages_by_method["nllb"]),
@@ -8477,6 +8495,7 @@ def save_translation_settings():
 
     global config
     data = _control_params(keep_blank=True)
+    _config_secrets.drop_unchanged(data)
 
     if "live_translation" not in config:
         config["live_translation"] = {}
@@ -13299,7 +13318,7 @@ def get_file_mover_status():
         mover_config = config.get("file_manager", {}).get("file_mover", {})
         return jsonify({
             "success": True,
-            "config": mover_config,
+            "config": _config_secrets.masked(mover_config),
             "runtime": get_file_mover_runtime(),
         })
     except Exception as e:
@@ -13322,6 +13341,15 @@ def configure_file_mover():
 
         # Update configuration
         mover_config = config["file_manager"]["file_mover"]
+
+        if "smb_password" in data:
+            try:
+                data["smb_password"] = _config_secrets.share_password(
+                    data["smb_password"], mover_config.get("smb_password"),
+                    data.get("destination_path", mover_config.get("destination_path")),
+                    mover_config.get("destination_path"))
+            except ValueError as e:
+                return jsonify({"success": False, "error": str(e)}), 400
 
         if "enabled" in data:
             mover_config["enabled"] = bool(data["enabled"])
@@ -13365,7 +13393,12 @@ def test_file_mover_connection():
         data = request.get_json()
         dest_path = data.get("destination_path", "")
         username = data.get("smb_username", "")
-        password = data.get("smb_password", "")
+        _saved = config.get("file_manager", {}).get("file_mover", {})
+        try:
+            password = _config_secrets.share_password(
+                data.get("smb_password", ""), _saved.get("smb_password"), dest_path, _saved.get("destination_path"))
+        except ValueError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
         domain = data.get("smb_domain", "")
 
         if not dest_path:
@@ -13428,7 +13461,12 @@ def browse_remote_destination():
         data = request.get_json()
         dest_path = data.get("destination_path", "").strip()
         username = data.get("smb_username", "").strip()
-        password = data.get("smb_password", "")
+        _saved = config.get("file_manager", {}).get("file_mover", {})
+        try:
+            password = _config_secrets.share_password(
+                data.get("smb_password", ""), _saved.get("smb_password"), dest_path, _saved.get("destination_path"))
+        except ValueError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
         domain = data.get("smb_domain", "").strip()
         subpath = data.get("subpath", "").strip()
 
