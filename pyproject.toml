@@ -37,10 +37,6 @@ ignore_missing_imports = true
 module = [
     "stt.early_release",
     "stt.speech_gate",
-    "stt.streaming_asr",
-    "stt.streaming_engine",
-    "stt.streaming_translate",
-    "stt.streaming_sidecar",
     "stt.text_utils",
     "stt.digital_silence",
     "stt.formatting",
