@@ -111,6 +111,7 @@ from stt import model_disk as _model_disk
 from stt import engineio_compat as _engineio_compat
 from stt import caption_order as _caption_order_mod
 from stt import streaming_asr as _streaming_asr
+from stt import speech_gate as _speech_gate
 from stt import streaming_engine as _streaming_engine
 from stt import streaming_translate as _streaming_translate
 from stt.http_params import merge_request_params, parse_json_body as _parse_json_body
@@ -22921,7 +22922,8 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                         print("Loading VAD model...")
                         try:
                             from silero_vad import load_silero_vad
-                            vad_model = load_silero_vad()
+                            from torch import no_grad
+                            vad_model = _speech_gate.without_history(load_silero_vad(), no_grad)
                             print(f"VAD enabled (silero-vad) with threshold: {vad_threshold}")
                         except ImportError:
                             print("[VAD] silero-vad package not installed. Install with: pip install silero-vad")
