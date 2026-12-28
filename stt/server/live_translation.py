@@ -755,6 +755,8 @@ def emit_translated_entries():
                 "display_epoch": srv._current_display_epoch(),  # bumps on Clear all screens
             })
 
+            srv._screen_times.sent(srv._ts_get("db_name"), [s["id"] for s in translated_segments if not s["denied"]], time.time())
+
             # Repair captions the live window can no longer reach. Done after the
             # emit so it never delays a live caption, and only while idle so it
             # never competes with one for the model.

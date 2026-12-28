@@ -337,6 +337,7 @@ print(f"[OK] Using timezone: {configured_timezone}")
 # Session provenance: which models/decode settings produced a given transcript.
 # Service-phase detection lives in stt/service_phase.py (importable, unit-tested);
 # the monolith supplies the connection and the live config and does nothing else.
+from stt.caption_latency import ScreenTimes as _ScreenTimes
 from stt.optional_deps import RuntimeProbe as _RuntimeProbe
 # The operator's live marks. They resolve into ordinary spans, which is why nothing
 # downstream — the timeline, sermon_ranges, the summariser — has to learn what a mark is.
@@ -1185,6 +1186,7 @@ _session_caches = SessionTracker()
 
 
 _local_llm = None           # stt.llm_process.LlmProcess
+_screen_times = _ScreenTimes()  # when captions were sent and drawn (stt/caption_latency.py)
 _local_llm_path = ""        # file the resident model was loaded from
 _local_llm_loading = False  # its process is starting; captions wait for it
 _local_llm_retry_at = 0.0   # time.monotonic() before which a failed model is not started again

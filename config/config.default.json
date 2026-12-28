@@ -746,6 +746,10 @@
     "install_id": "",
     "_install_id_comment": "Anonymous per-install UUID, generated automatically on first ping. Used only to dedupe the map so one machine doesn't spam it. No IP is stored; location is derived server-side and fuzzed."
   },
+  "latency": {
+    "warn_seconds": 8,
+    "_warn_seconds_comment": "The Health page marks the time from a spoken word to its caption on screen when it is usually longer than this many seconds."
+  },
   "auto_update": {
     "enabled": true,
     "_enabled_comment": "When running the server directly (not under the watchdog), fast-forward the git checkout to its upstream branch and restart. Skipped whenever the working tree is dirty, so uncommitted work is never discarded. Ignored under the watchdog, which has its own updater.",

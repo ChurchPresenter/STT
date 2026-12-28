@@ -346,6 +346,7 @@
           // Only update if NOT in translate/both mode - those modes are handled by translation_update
           if (mode === 'transcribe') {
             updateTranscriptionDisplay(data);
+            reportDrawnCaptions(socket, data, false);
           }
         });
 
@@ -369,6 +370,7 @@
           const mode = window.displayConfig?.translationMode || 'transcribe';
           if (mode === 'translate' || mode === 'both') {
             updateTranslationDisplay(data);
+            if (mode === 'translate') reportDrawnCaptions(socket, data, true);
           }
         });
 

@@ -682,6 +682,7 @@ class WhisperLiveTranscriber:
         self.same_output_count = 0
         self.end_time_for_same_output = None
         self._last_seg_confidence = {}  # Word-level confidence from last segment
+        self.last_spoken_end = None  # Where the last finished segment's last word ended
 
         # Threading lock for buffer access
         self.lock = threading.Lock()
@@ -831,6 +832,7 @@ class WhisperLiveTranscriber:
                     'text': text,
                     'completed': True,
                 }
+                self._note_spoken_end(seg.get('words'))
                 # Pass through word-level confidence data if available
                 if 'words' in seg:
                     completed['words'] = seg['words']
@@ -875,6 +877,7 @@ class WhisperLiveTranscriber:
                     'text': self.current_out,
                     'completed': True,
                 }
+                self._note_spoken_end(last_seg.get('words'))
                 # Pass through word-level confidence from last segment
                 if 'words' in last_seg:
                     completed['words'] = last_seg['words']
@@ -921,6 +924,14 @@ class WhisperLiveTranscriber:
 
         return result
 
+    def _note_spoken_end(self, words):
+        """Word times count from timestamp_offset, so this goes before that moves on.
+
+        Unknown without words: a segment's own end includes the silence after it.
+        """
+        ends = [w.get('end') for w in words or [] if w.get('end') is not None]
+        self.last_spoken_end = self.timestamp_offset + ends[-1] if ends else None
+
     def force_finalize(self):
         """
         Force finalize current text (e.g., on phrase timeout / silence detection).
@@ -943,6 +954,7 @@ class WhisperLiveTranscriber:
         # Include stored confidence data from last segment
         if hasattr(self, '_last_seg_confidence') and self._last_seg_confidence:
             segment.update(self._last_seg_confidence)
+        self._note_spoken_end(self._last_seg_confidence.get('words'))
         self.transcript.append(segment)
 
         # Update timestamp offset

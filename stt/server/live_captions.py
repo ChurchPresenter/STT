@@ -710,6 +710,17 @@ def store_finished_phrase(worker, run):
         run.phrase_time = None
 
 
+def note_spoken_time(worker, run):
+    """Record when the newest caption was said, for the latency figures (stt/caption_latency.py)."""
+    try:
+        with srv._db_lock:
+            # A fragment held back for its next words was heard after the caption just saved.
+            spoken_end = None if run.pending_remainder else run.live_transcriber.last_spoken_end
+            run.spoken_times.note(worker.persistent_db_conn, srv.db_name, spoken_end, time.time())
+    except Exception as e:  # a figure, never worth a caption
+        print(f"[LATENCY] could not time a caption: {type(e).__name__}: {e}", flush=True)
+
+
 def show_live_preview(worker, run):
     """Show the words still being spoken."""
     # Update live preview with current incomplete text only

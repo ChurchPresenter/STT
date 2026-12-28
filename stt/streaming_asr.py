@@ -144,6 +144,7 @@ class StreamingLiveTranscriber:
         self.same_output_threshold = 0
         self.early_release_passes = 0
         self.timestamp_offset = 0.0
+        self.last_spoken_end: Optional[float] = None
         self._last_seg_confidence: Dict[str, Any] = {}
         self._samples = 0
         self._incoming: List[StreamWord] = []
@@ -175,6 +176,8 @@ class StreamingLiveTranscriber:
         with self._lock:
             incoming, self._incoming = self._incoming, []
         done = [{**_segment(words), "closed": True} for words in self._assembler.add(incoming) if join_words(words)]
+        if done:
+            self.last_spoken_end = done[-1]["end"]
         current = self._assembler.current
         if current:
             self.timestamp_offset = current[0].start
@@ -188,7 +191,7 @@ class StreamingLiveTranscriber:
         if not join_words(words):
             return None
         segment = _segment(words)
-        self.timestamp_offset = segment["end"]
+        self.timestamp_offset = self.last_spoken_end = segment["end"]
         return segment
 
     def reset(self) -> None:

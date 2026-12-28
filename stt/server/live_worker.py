@@ -17,6 +17,7 @@ from stt import (
 )
 from stt.server.live_audio import collect_live_audio, judge_live_audio
 from stt.server.live_captions import (
+    note_spoken_time,
     show_live_preview,
     store_completed_sentences,
     store_finished_phrase,
@@ -297,6 +298,8 @@ def run_live_session(worker):
                     store_completed_sentences(worker, run)
 
                     store_finished_phrase(worker, run)
+
+                    note_spoken_time(worker, run)
 
                     show_live_preview(worker, run)
 
