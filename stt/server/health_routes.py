@@ -10,6 +10,8 @@ import time
 from datetime import datetime
 
 from stt import (
+    engine_install,
+    speech_engines,
     diagnostics as _diagnostics,
     fd_limit as _fd_limit,
     metrics as _metrics,
@@ -27,6 +29,9 @@ def _selected_model_downloaded(cfg):
     set" — a different downloaded model does not satisfy it. The worker loads
     exactly this model when transcription starts, so it's the real precondition.
     """
+    engine = speech_engines.selected(cfg)
+    if engine is not None:
+        return engine_install.status(srv.MODELS_DIR, engine).complete
     model_cfg = cfg.get("model", {})
     mtype = model_cfg.get("type", "whisper")
     if mtype == "whisper":

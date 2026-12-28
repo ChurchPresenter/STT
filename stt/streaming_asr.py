@@ -1,0 +1,179 @@
+"""Turning a stream of recognised words into captions.
+
+The rolling-buffer transcriber decodes the same audio again and again and saves a line
+once it stops changing. A streaming recogniser emits each word once and never revises it,
+so there is nothing to wait for except the end of the sentence. :class:`StreamingLiveTranscriber`
+offers the capture loop the same surface as the monolith's ``WhisperLiveTranscriber``,
+which is what lets saving, filtering and display stay exactly as they are.
+
+Pure/stdlib so it can be imported and unit-tested without the monolith.
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from stt.early_release import is_complete_sentence
+
+DEFAULT_MAX_WORDS = 40
+_CLAUSE_ENDS = (",", ";", ":", "\u2014")
+
+
+@dataclass(frozen=True)
+class StreamWord:
+    """One recognised piece. ``text`` keeps its leading space; punctuation has none."""
+
+    text: str
+    start: float
+    end: float
+
+
+def parse_words(message: Mapping[str, Any], offset: float = 0.0) -> List[StreamWord]:
+    """The words of one recogniser message, on the session clock. Malformed ones are dropped."""
+    out: List[StreamWord] = []
+    for raw in message.get("words") or []:
+        try:
+            text = str(raw["text"])
+            start, end = float(raw["start"]) + offset, float(raw["end"]) + offset
+        except (KeyError, TypeError, ValueError):
+            continue
+        if text:
+            out.append(StreamWord(text, start, max(start, end)))
+    return out
+
+
+def join_words(words: Sequence[StreamWord]) -> str:
+    return " ".join("".join(w.text for w in words).split())
+
+
+class SentenceAssembler:
+    """Splits an append-only word stream into sentences.
+
+    A sentence is closed as soon as a batch of words ends with its full stop, not when the
+    next word arrives: that wait was a second or more of every caption's delay. A digit
+    before the stop is the exception ("3" "." "5" come as separate pieces), and stray
+    punctuation that follows a closed sentence is dropped rather than starting one.
+    ``flush`` closes whatever is left when the speaker stops.
+    """
+
+    def __init__(self, max_words: int = DEFAULT_MAX_WORDS) -> None:
+        self.max_words = max(5, int(max_words))
+        self._words: List[StreamWord] = []
+
+    @property
+    def current(self) -> List[StreamWord]:
+        return list(self._words)
+
+    def add(self, words: Sequence[StreamWord]) -> List[List[StreamWord]]:
+        done: List[List[StreamWord]] = []
+        for word in words:
+            if word.text[:1].isspace() and is_complete_sentence(join_words(self._words)):
+                done.append(self._words)
+                self._words = []
+            if not self._words and not any(c.isalnum() for c in word.text):
+                continue
+            self._words.append(word)
+            if len(join_words(self._words).split()) > self.max_words:
+                cut = self._run_on_cut()
+                done.append(self._words[:cut])
+                self._words = self._words[cut:]
+        text = join_words(self._words)
+        if is_complete_sentence(text) and not text[-2:-1].isdigit():
+            done.append(self._words)
+            self._words = []
+        return done
+
+    def _run_on_cut(self) -> int:
+        """Where to break a sentence that will not end: its last clause, else a word."""
+        half = len(self._words) // 2
+        for i in range(len(self._words) - 1, half, -1):
+            if self._words[i - 1].text.rstrip().endswith(_CLAUSE_ENDS) and self._words[i].text[:1].isspace():
+                return i
+        for i in range(len(self._words) - 1, 0, -1):
+            if self._words[i].text[:1].isspace():
+                return i
+        return len(self._words)
+
+    def flush(self) -> List[StreamWord]:
+        words, self._words = self._words, []
+        return words
+
+
+def _segment(words: Sequence[StreamWord]) -> Dict[str, Any]:
+    return {
+        "start": words[0].start,
+        "end": max(words[-1].end, words[0].start + 0.01),
+        "text": join_words(words),
+        "completed": True,
+    }
+
+
+class StreamingLiveTranscriber:
+    """The capture loop's transcriber when a streaming recogniser is doing the work.
+
+    ``feed`` is called from the recogniser's reader thread; everything else from the loop.
+    """
+
+    streaming = True
+
+    def __init__(self, sample_rate: int = 16000, max_words: int = DEFAULT_MAX_WORDS) -> None:
+        self.RATE = sample_rate
+        # Read and written by the settings-reload path; neither applies to a stream.
+        self.same_output_threshold = 0
+        self.early_release_passes = 0
+        self.timestamp_offset = 0.0
+        self._last_seg_confidence: Dict[str, Any] = {}
+        self._samples = 0
+        self._incoming: List[StreamWord] = []
+        self._assembler = SentenceAssembler(max_words)
+        self._lock = threading.Lock()
+
+    def add_frames(self, audio_bytes: bytes, sample_width: int = 2) -> None:
+        """Advance the clock. The audio itself goes to the recogniser."""
+        with self._lock:
+            self._samples += len(audio_bytes) // max(1, sample_width)
+
+    def feed(self, words: Sequence[StreamWord]) -> None:
+        with self._lock:
+            self._incoming.extend(words)
+
+    def has_pending(self) -> bool:
+        with self._lock:
+            return bool(self._incoming)
+
+    def audio_end_time(self) -> float:
+        with self._lock:
+            return self._samples / float(self.RATE)
+
+    def get_audio_chunk_for_processing(self) -> Tuple[None, float]:
+        return None, max(0.0, self.audio_end_time() - self.timestamp_offset)
+
+    def update_segments(self, segments: Any = None, duration: float = 0.0) -> Dict[str, Any]:
+        """Captions finished since the last call, and the sentence still being spoken."""
+        with self._lock:
+            incoming, self._incoming = self._incoming, []
+        done = [_segment(words) for words in self._assembler.add(incoming) if join_words(words)]
+        current = self._assembler.current
+        if current:
+            self.timestamp_offset = current[0].start
+        elif done:
+            self.timestamp_offset = done[-1]["end"]
+        return {"completed_segments": done, "current_text": join_words(current), "is_finalized": bool(done)}
+
+    def force_finalize(self) -> Optional[Dict[str, Any]]:
+        """Close the unfinished sentence because the speaker stopped."""
+        words = self._assembler.flush()
+        if not join_words(words):
+            return None
+        segment = _segment(words)
+        self.timestamp_offset = segment["end"]
+        return segment
+
+    def reset(self) -> None:
+        with self._lock:
+            self._samples = 0
+            self._incoming = []
+        self._assembler.flush()
+        self.timestamp_offset = 0.0

@@ -14,13 +14,14 @@ import os
 import pytest
 
 from conftest import extract_definitions
-from stt import model_files as _model_files
+from stt import engine_install, model_files as _model_files, speech_engines
 
 
 def _ns(models_dir):
     return extract_definitions(
         "speech_to_text.py", ["_selected_model_downloaded", "_setup_status"],
-        {"MODELS_DIR": str(models_dir), "config": {}, "_model_files": _model_files})
+        {"MODELS_DIR": str(models_dir), "config": {}, "_model_files": _model_files,
+         "engine_install": engine_install, "speech_engines": speech_engines})
 
 
 def _faster_whisper_model(models_dir, name):
@@ -70,6 +71,12 @@ class TestSelectedAndPresent:
         ns = _ns(tmp_path)
         cfg = _cfg(type="whisper", backend="faster-whisper", whisper={"model": "small"})
         assert ns["_selected_model_downloaded"](cfg) is True
+
+    def test_a_streaming_model_must_be_downloaded_itself(self, tmp_path):
+        _faster_whisper_model(tmp_path, "small")
+        ns = _ns(tmp_path)
+        cfg = _cfg(engine="gigaam-v4", type="whisper", backend="faster-whisper", whisper={"model": "small"})
+        assert ns["_selected_model_downloaded"](cfg) is False
 
     def test_a_different_downloaded_model_does_not_count(self, tmp_path):
         # "downloaded AND selected": the worker loads exactly what is configured.

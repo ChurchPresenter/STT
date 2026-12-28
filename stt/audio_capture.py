@@ -1113,7 +1113,7 @@ def selected_device(saved_id: str, saved_name: str, devices: list) -> tuple:
 
 
 def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_dir=None, filename_format=None, filename_prefix=None, ts_enabled=True,
-                                   hq_format=None, on_hq_chunk=None):
+                                   hq_format=None, on_hq_chunk=None, chunk_duration=1.0):
     """
     Create an audio source compatible with the existing queue-based transcription system.
 
@@ -1126,6 +1126,7 @@ def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_d
         ts_enabled: Whether to enable .ts backup (default True)
         hq_format: (sample_rate, channels) of the full-quality listening branch, or None
         on_hq_chunk: Non-blocking callback for each 100 ms full-quality chunk
+        chunk_duration: Seconds of audio in each queued piece
 
     Returns:
         A source object with SAMPLE_WIDTH attribute and a data queue that can be used
@@ -1133,7 +1134,7 @@ def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_d
     """
     source = FFmpegAudioCapture(
         sample_rate=sample_rate,
-        chunk_duration=1.0,
+        chunk_duration=chunk_duration,
         device_name=device_name,
         backup_dir=backup_dir,
         filename_format=filename_format,

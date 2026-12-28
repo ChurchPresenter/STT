@@ -8,7 +8,7 @@ import sqlite3
 import time
 from time import sleep
 
-from stt import model_files as _model_files, start_watch as _start_watch
+from stt import engine_install, model_files as _model_files, speech_engines, start_watch as _start_watch
 from stt.paths import safe_model_path
 
 srv: Any = None
@@ -23,6 +23,13 @@ def _model_refusal_reason(cfg):
     words (see stt/start_watch.py). Other backends keep their existing behaviour:
     this is not the place to invent preconditions for them.
     """
+    engine = speech_engines.selected(cfg)
+    if engine is not None:
+        status = engine_install.status(srv.MODELS_DIR, engine)
+        if not status.complete:
+            return f"{engine.label} is not fully downloaded. Download it on the Model Manager page, or choose Whisper."
+        language = cfg.get("audio", {}).get("language") or "auto"
+        return speech_engines.language_problem(engine, language) or speech_engines.translation_problem(engine, cfg) or None
     model_cfg = cfg.get("model", {})
     if model_cfg.get("type", "whisper") != "whisper":
         return None

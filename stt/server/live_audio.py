@@ -185,6 +185,8 @@ def collect_live_audio(worker, run):
                 # Add audio to WhisperLive transcriber buffer (replaces old dual-buffer approach)
                 if not skip_transcription:
                     run.live_transcriber.add_frames(data)
+                    if worker.engine is not None:
+                        worker.engine.feed(data)
                     run.accumulated_new_data += data
         finally:
             srv._audio_queue_lock.release()
@@ -223,12 +225,17 @@ def collect_live_audio(worker, run):
 
 def judge_live_audio(worker, run):
     """Decide whether the new audio is speech, music or a pause."""
+    # Levels, speech and music are judged on a second of audio, which is what they were
+    # tuned on, however small the pieces it arrives in.
+    run.gate_audio = run.accumulated_new_data if worker.engine is None else (
+        run.gate_audio + run.accumulated_new_data)[-max(
+            len(run.accumulated_new_data), worker.source.SAMPLE_RATE * worker.source.SAMPLE_WIDTH):]
     # Calculate and store audio level for volume meter
     try:
         # Convert audio bytes to numpy array for level calculation
         audio_np = (
             srv.np.frombuffer(
-                run.accumulated_new_data, dtype=srv.np.int16
+                run.gate_audio, dtype=srv.np.int16
             ).astype(srv.np.float32)
             / 32768.0
         )
@@ -264,7 +271,7 @@ def judge_live_audio(worker, run):
         print(f"[WARNING] Audio level calculation failed: {e}")
 
     # Check if audio contains speech using VAD
-    run.speech_detected = run.has_speech(run.accumulated_new_data, worker.source.SAMPLE_RATE)
+    run.speech_detected = run.has_speech(run.gate_audio, worker.source.SAMPLE_RATE)
 
     # Let confidently-detected music through to transcription even
     # when VAD would drop it. Music is always transcribed; the

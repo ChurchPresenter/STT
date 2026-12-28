@@ -251,6 +251,7 @@ def open_live_audio(worker, run):
                 ts_enabled=ts_enabled,
                 hq_format=(hq_target.sample_rate, hq_target.channels) if hq_target else None,
                 on_hq_chunk=srv._queue_hq_chunk,
+                chunk_duration=srv.live_chunk_seconds(run.process_config),
             )
             # Start the ffmpeg capture (it will populate the data_queue)
             worker.source.start()
@@ -383,9 +384,11 @@ def load_live_models(worker, run):
 
     try:
         _model_load_t0 = time.perf_counter()
-        worker.audio_model, worker.processor, worker.model_type = srv.ModelFactory.load_model(
-            model_config, use_gpu
-        )
+        _engine = srv.start_live_engine(worker, run)
+        if _engine is None and worker.is_running:
+            worker.audio_model, worker.processor, worker.model_type = srv.ModelFactory.load_model(
+                model_config, use_gpu
+            )
         _model_load_ms = round((time.perf_counter() - _model_load_t0) * 1000, 1)
         print(f"[OK] Model loaded successfully: {model_config.get('type', 'whisper')}")
 
@@ -415,6 +418,9 @@ def load_live_models(worker, run):
             # Extract basename from custom model path
             model_path = model_config.get("custom", {}).get("model_path", "")
             loaded_model_name = os.path.basename(model_path) if model_path else "custom"
+
+        if _engine is not None:
+            loaded_model_name, _model_device = _engine.label, "cuda"
 
         # Update transcription state with loaded model name
         with srv._transcription_state_lock:

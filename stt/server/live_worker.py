@@ -23,6 +23,7 @@ from stt.server.live_captions import (
     transcribe_live_audio,
 )
 from stt.server.live_commands import apply_live_settings, handle_live_commands
+from stt.server.live_engine import MIN_PAUSE_SECONDS, finish_live_engine, keep_engine_running, stop_live_engine
 from stt.server.live_finish import close_live_session, finish_live_session, store_held_back_text
 from stt.server.live_setup import (
     go_live,
@@ -169,6 +170,7 @@ class LiveValues:
 def run_live_session(worker):
     """One session, from opening the microphone to closing its database."""
     run = LiveValues()
+    run.gate_audio = b""
 
     read_live_settings(worker, run)
     if not open_live_audio(worker, run):
@@ -235,21 +237,35 @@ def run_live_session(worker):
 
             # Pull raw recorded audio from the queue.
             if not run.data_queue.empty():
+                # Whisper counts repeated passes, so after taking over from a streaming model,
+                # whose audio comes in smaller pieces, it still gets a second of it each time.
+                if (worker.engine is None and run._eof_stop_deadline is None
+                        and run.data_queue.qsize() * getattr(worker.source, "chunk_duration", 1.0) < 1.0):
+                    sleep(0.05)
+                    continue
+
                 collect_live_audio(worker, run)
+                keep_engine_running(worker, run)
 
                 judge_live_audio(worker, run)
                 if not run.speech_detected:
                     # No speech - check if we had speech recently and it's been quiet for phrase_timeout
-                    if run.phrase_time and run.now - run.phrase_time > timedelta(seconds=run.phrase_timeout):
+                    pause = run.phrase_timeout if worker.engine is None else max(run.phrase_timeout, MIN_PAUSE_SECONDS)
+                    if run.phrase_time and run.now - run.phrase_time > timedelta(seconds=pause):
                         run.phrase_complete = True
-                        print(f"[PHRASE_TIMEOUT] Silence for {run.phrase_timeout}s detected", flush=True)
+                        print(f"[PHRASE_TIMEOUT] Silence for {pause}s detected", flush=True)
                         # Flush any partial audio buffer to ensure last words are transcribed immediately
                         if hasattr(worker.source, 'flush_buffer'):
                             worker.source.flush_buffer()
                     # Skip transcription if no speech detected (but still check phrase_complete below)
                     if not run.phrase_complete:
-                        sleep(0.25)
-                        continue
+                        if worker.engine is None or not run.live_transcriber.has_pending():
+                            sleep(0.25)
+                            continue
+                        # Streamed words trail the audio, so the last of a sentence arrive in the
+                        # silence after it. Restart its clock if it had run out, or nothing
+                        # would close them.
+                        run.phrase_time = run.phrase_time or run.now
                 else:
                     # Speech detected - update phrase_time
                     run.phrase_time = run.now
@@ -259,7 +275,7 @@ def run_live_session(worker):
                 run.audio_chunk, run.chunk_duration = run.live_transcriber.get_audio_chunk_for_processing()
 
                 # Need at least 1 second of audio before transcribing
-                if run.chunk_duration < 1.0:
+                if run.chunk_duration < 1.0 and worker.engine is None:
                     sleep(0.1)
                     continue
 
@@ -303,6 +319,8 @@ def run_live_session(worker):
 
     # Clean up resources before exiting
     print("\nCleaning up resources...")
+
+    finish_live_engine(worker, run)
 
     store_held_back_text(worker, run)
 
@@ -364,6 +382,7 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
     worker = LiveValues()
     worker.is_running = False
     worker.audio_model = None
+    worker.engine = None  # a streaming model in Whisper's place: live_engine.py
     worker.processor = None
     worker.model_type = None
     worker.vad_model = None
@@ -480,7 +499,10 @@ def thread1_function(ts, cq, cfq, cal_state, cal_data, cal_step1, asq, hqq=None)
                 sleep(0.3)
                 continue
 
-            run_live_session(worker)
+            try:
+                run_live_session(worker)
+            finally:
+                stop_live_engine(worker)  # whichever way it ended
 
             finish_live_session(worker)
     except KeyboardInterrupt:
