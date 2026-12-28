@@ -1,10 +1,13 @@
     // From a spoken word to the screen: one point per caption (stt/caption_latency.py).
-    const LAT_KINDS = [["text", "Word to transcription", "--lat-text"], ["translation", "Word to translation", "--lat-trans"]];
+    // Colour is the kind; a dotted line is its finished sentences.
+    const LAT_KINDS = [["text", "Transcription", "--lat-text"], ["translation", "Translation", "--lat-trans"]];
+    const LAT_LINES = LAT_KINDS.flatMap(([k, n, c]) => [[k, n + ", first seen", c, ""], [k + "_done", n + ", finished sentence", c, "1 5"]]);
     const LAT_POINTS = 60;
     let latData = null, latDrawn = "";
 
     const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const latText = (k) => k ? k.median.toFixed(1) + " s" : "—";
+    const latBoth = (k) => k ? `${latText(k)} / ${latText(k.finished)}` : "—";
     const latSecs = (v) => v === null || v === undefined ? "—" : v.toFixed(1);
 
     function svg(tag, attrs, parent) {
@@ -19,13 +22,21 @@
         // The colours' names, with the usual wait of each: the graph's legend.
         $("lat-heads").replaceChildren(...LAT_KINDS.map(([kind, name, colour]) => {
             const k = l && l[kind], box = document.createElement("div");
-            const label = document.createElement("div"), value = document.createElement("div"), sub = document.createElement("div"), key = document.createElement("i");
-            label.className = "stat-label"; value.className = "stat-value"; sub.className = "stat-sub";
-            key.style.background = `var(${colour})`;
-            label.append(key, " " + name);
-            value.textContent = latText(k);
-            sub.textContent = k ? `slowest 1 in 10: ${k.p90.toFixed(1)} s · ${k.on_screen ? "until on screen" : "until sent, no page is open"}` : "";
-            box.append(label, value, sub);
+            const sub = document.createElement("div"), pair = document.createElement("div");
+            sub.className = "stat-sub"; pair.className = "latency-pair";
+            [["first seen", k, "solid"], ["finished sentence", k && k.finished, "dotted"]].forEach(([what, figures, line]) => {
+                const one = document.createElement("div"), label = document.createElement("div"), value = document.createElement("div"), key = document.createElement("i");
+                label.className = "stat-label"; value.className = "stat-value";
+                key.style.borderTop = `3px ${line} var(${colour})`;
+                label.append(key, ` ${name}, ${what}`);
+                value.textContent = latText(figures);
+                one.append(label, value);
+                pair.appendChild(one);
+            });
+            sub.textContent = !k ? "" : [`slowest 1 in 10: ${k.p90.toFixed(1)} s and ${k.finished.p90.toFixed(1)} s`,
+                k.on_screen ? "" : "until sent: no page is showing it",
+                k.live_hidden ? "the open page hides the live text" : k.live ? "" : "no live text"].filter(Boolean).join(" · ");
+            box.append(pair, sub);
             return box;
         }));
         $("m-lat-sub").textContent = l ? `usual wait for a word, over the last ${l.captions} captions${d.running ? "" : " · stopped"}`
@@ -45,7 +56,7 @@
         latDrawn = now;
         hideLatencyTip();
         const left = 34, right = 10, top = 16, bottom = h - 20, plot = w - left - right;
-        const most = Math.max(limit * 1.15, ...points.flatMap(p => LAT_KINDS.map(([k]) => p[k] || 0)));
+        const most = Math.max(limit * 1.15, ...points.flatMap(p => LAT_LINES.map(([k]) => p[k] || 0)));
         const step = [0.5, 1, 2, 5, 10, 20, 50].find(s => most / s <= 5) || 50;
         const high = Math.ceil(most / step) * step;
         const band = plot / LAT_POINTS, first = LAT_POINTS - points.length;
@@ -57,14 +68,14 @@
         }
         svg("line", { x1: left, x2: w - right, y1: y(limit), y2: y(limit), stroke: "var(--text-secondary)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, root);
         svg("text", { x: left + 4, y: y(limit) - 5 }, root).textContent = `Limit ${limit} s`;
-        LAT_KINDS.forEach(([kind, , colour]) => {
+        LAT_LINES.forEach(([kind, , colour, dots]) => {
             let path = "", pen = "M";
             points.forEach((p, i) => {
                 if (p[kind] === null) { pen = "M"; return; }  // a gap, not a guess
                 path += `${pen}${x(i)},${y(p[kind])}`;
                 pen = "L";
             });
-            if (path) svg("path", { d: path, fill: "none", stroke: `var(${colour})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, root);
+            if (path) svg("path", { d: path, fill: "none", stroke: `var(${colour})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": dots || "none" }, root);
             const last = points.length - 1;
             if (last >= 0 && points[last][kind] !== null) {
                 svg("circle", { cx: x(last), cy: y(points[last][kind]), r: 4, fill: `var(${colour})`, stroke: "var(--bg-card)", "stroke-width": 2 }, root);
@@ -72,9 +83,9 @@
         });
         points.forEach((p, i) => {
             const g = svg("g", { class: "hit", tabindex: i === points.length - 1 ? 0 : -1, role: "img", "aria-label":
-                `${clock(p.at)}: ` + LAT_KINDS.filter(([k]) => p[k] !== null).map(([k, n]) => `${n} ${p[k].toFixed(1)} seconds`).join(", ") }, root);
+                `${clock(p.at)}: ` + LAT_LINES.filter(([k]) => p[k] !== null).map(([k, n]) => `${n} ${p[k].toFixed(1)} seconds`).join(", ") }, root);
             svg("line", { class: "cross", x1: x(i), x2: x(i), y1: top, y2: bottom, stroke: "var(--text-muted)" }, g);
-            LAT_KINDS.forEach(([kind, , colour]) => {
+            LAT_LINES.forEach(([kind, , colour]) => {
                 if (p[kind] !== null) svg("circle", { class: "ring", cx: x(i), cy: y(p[kind]), r: 4, fill: `var(${colour})`, stroke: "var(--bg-card)", "stroke-width": 2 }, g);
             });
             svg("rect", { x: x(i) - band / 2, y: top, width: band, height: bottom - top, fill: "transparent" }, g);
@@ -100,7 +111,7 @@
 
         $("lat-numbers").replaceChildren(...points.slice().reverse().map((p) => {
             const tr = document.createElement("tr");
-            [clock(p.at), latSecs(p.text), latSecs(p.translation), latSecs(p.translation_most ?? p.text_most), latSecs(p.to_text), latSecs(p.to_translation)].forEach((v) => {
+            [clock(p.at), latSecs(p.text), latSecs(p.text_done), latSecs(p.translation), latSecs(p.translation_done), latSecs(p.to_text), latSecs(p.to_translation)].forEach((v) => {
                 tr.appendChild(document.createElement("td")).textContent = v;
             });
             return tr;
@@ -110,12 +121,12 @@
     function showLatencyTip(p, x, width) {
         const tip = $("lat-tip"), rows = [document.createElement("div")];
         rows[0].textContent = "Said at " + clock(p.at);
-        LAT_KINDS.forEach(([kind, name, colour]) => {
+        LAT_LINES.forEach(([kind, name, colour, dots]) => {
             if (p[kind] === null) return;
             const div = document.createElement("div"), key = document.createElement("i"), strong = document.createElement("b");
-            key.style.background = `var(${colour})`;
+            key.style.borderTop = `3px ${dots ? "dotted" : "solid"} var(${colour})`;
             strong.textContent = p[kind].toFixed(1) + " s";
-            div.append(key, strong, ` ${name} (longest ${p[kind + "_most"].toFixed(1)} s)`);
+            div.append(key, strong, ` ${name}`);
             rows.push(div);
         });
         tip.replaceChildren(...rows);
@@ -133,7 +144,7 @@
             const rows = (d.sessions || []).map((s) => {
                 const tr = document.createElement("tr");
                 const main = s.translation || s.text;
-                [s.session, latText(s.text), latText(s.translation), main.p90.toFixed(1) + " s", main.on_screen ? "screen" : "sent",
+                [s.session, latBoth(s.text), latBoth(s.translation), main.p90.toFixed(1) + " s", main.on_screen ? "screen" : "sent",
                  [s.speech_model, s.translation_model].filter(Boolean).join(" + ")].forEach((v) => {
                     tr.appendChild(document.createElement("td")).textContent = v;
                 });

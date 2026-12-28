@@ -96,30 +96,49 @@ def test_a_word_waits_for_the_first_text_that_reaches_it():
 
 
 def test_a_translation_after_the_sentence_makes_its_first_word_wait_longest():
-    # Said at 7, 8, 9 and 10 s. Live text follows each by half a second; the translation comes at 11.
+    # Said at 7, 8, 9 and 10 s. Live text follows each by half a second; the finished caption
+    # comes at 10.8 and the translation at 11.
     live = [("text", None, w, w + 500, None) for w in (7000, 8000, 9000, 10_000)]
-    got = cl.measure([caption(translated=10_900)], [*live, ("translation", 1, None, 11_000, None)])
+    got = cl.measure([caption(translated=10_900)],
+                     [*live, ("text", 1, None, 10_800, None), ("translation", 1, None, 11_000, None)])
     point = got["points"][0]
-    assert (point["text"], point["text_most"], point["translation"], point["translation_most"]) == (0.5, 0.5, 2.5, 4.0)
+    assert (point["text"], point["text_done"]) == (0.5, 2.3)
+    assert (point["translation"], point["translation_most"], point["translation_done"]) == (2.5, 4.0, 2.5)
     assert (point["to_text"], point["to_translation"]) == (0.5, 0.4)
-    assert got["translation"] == {"median": 2.5, "p90": 4.0, "on_screen": False}
+    assert got["text"] == {"median": 0.5, "p90": 0.5, "on_screen": False, "live": True, "live_hidden": False,
+                           "finished": {"median": 2.3, "p90": 3.8}}
+    assert got["translation"] == {"median": 2.5, "p90": 4.0, "on_screen": False, "live": False, "live_hidden": False,
+                                  "finished": {"median": 2.5, "p90": 4.0}}
 
 
-def test_live_translation_shortens_the_wait():
-    finished = ("translation", 1, None, 11_000, None)
-    got = cl.measure([caption()], [("translation", None, 8000, 8600, None), finished])
+def test_live_translation_shortens_the_first_wait_only():
+    got = cl.measure([caption()], [("translation", None, 8000, 8600, None), ("translation", 1, None, 11_000, None)])
     assert got["points"][0]["translation"] == pytest.approx((1.6 + 0.6 + 2 + 1) / 4)
+    assert got["points"][0]["translation_done"] == 2.5
 
 
-def test_sent_and_drawn_are_not_mixed():
-    captions = [caption(1), caption(2, 20_000, 20_500), caption(3, 30_000, 30_500)]
-    screen = [("text", 1, None, 10_600, 10_700), ("text", 2, None, 20_600, 20_800), ("text", 3, None, 30_600, None),
-              ("text", None, 27_000, 27_100, None)]
-    got = cl.measure(captions, screen)
-    assert got["text"]["on_screen"] and got["captions"] == 2   # the third is not drawn yet
-    assert got["points"][1]["text"] == pytest.approx(0.8 + 1.5) and got["translation"] is None
-    got = cl.measure(captions, [(*s[:4], None) for s in screen])
-    assert not got["text"]["on_screen"] and got["captions"] == 3
+def test_a_caption_revealed_word_by_word_is_there_word_by_word():
+    # Sent at 11 s and complete at 13: its four words appear at 11.5, 12, 12.5 and 13.
+    got = cl.measure([caption()], [("text", 1, None, 11_000, 13_000)])
+    assert (got["points"][0]["text_done"], got["points"][0]["text_most"]) == (3.75, 4.5)
+
+
+def test_what_no_page_drew_leaves_a_gap_and_never_changes_the_measure():
+    captions = [caption(n, n * 10_000, n * 10_000 + 500) for n in (1, 2, 3, 4)]
+    live = [("translation", None, n * 10_000, n * 10_000 + 600, None) for n in (1, 2, 3, 4)]
+    rows = [("translation", n, None, n * 10_000 + 1000, n * 10_000 + 1000 if n in (1, 4) else None) for n in (1, 2, 3, 4)]
+    got = cl.measure(captions, live + rows)
+    # The page hides live text and was itself hidden for the second and third caption.
+    assert [p["at"] for p in got["points"]] == [10_000, 40_000]
+    assert [p["translation"] for p in got["points"]] == [2.5, 2.5]
+    assert got["translation"]["on_screen"] and got["translation"]["live_hidden"] and not got["translation"]["live"]
+    # Nobody was looking at all: everything is taken to when it was sent.
+    got = cl.measure(captions, [(*s[:4], None) for s in live + rows])
+    assert got["captions"] == 4 and not got["translation"]["on_screen"] and got["translation"]["live"]
+
+
+def test_a_caption_repaired_much_later_is_not_a_wait():
+    assert cl.measure([caption()], [("text", 1, None, 200_000, None)]) is None
 
 
 def test_nothing_sent_gives_nothing():
