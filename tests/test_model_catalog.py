@@ -21,8 +21,8 @@ SEED = os.path.join(REPO, "config", "faster_whisper_models.default.json")
 
 
 def shipped_dict():
-    """FASTER_WHISPER_MODELS, read out of the monolith without importing it."""
-    src = open(os.path.join(REPO, "speech_to_text.py"), encoding="utf-8").read()
+    """FASTER_WHISPER_MODELS, read as text, as every other copy check here does."""
+    src = open(os.path.join(REPO, "stt", "asr_catalog.py"), encoding="utf-8").read()
     start = src.index("FASTER_WHISPER_MODELS = {")
     end = src.index("\n}\n", start) + 2
     return ast.literal_eval(src[start + len("FASTER_WHISPER_MODELS = "):end])

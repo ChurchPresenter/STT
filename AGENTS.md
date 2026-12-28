@@ -99,6 +99,9 @@ The server is mostly a monolith — most changes land in `speech_to_text.py`.
 | `stt/model_files.py` | Download manifests, file verification, per-family "is this model loadable" |
 | `stt/start_watch.py` | Judges a start that is dead or wedged, so STARTING always resolves |
 | `stt/access_routes.py` | Login, tunnel and remote-support routes. `check_ip_whitelist` itself stays in the monolith |
+| `stt/asr_model_routes.py`, `stt/translation_model_routes.py`, `stt/voice_model_routes.py` | The Model Manager's routes, by kind of model |
+| `stt/asr_catalog.py` | The Whisper and faster-whisper lists on offer, and their files on disk |
+| `stt/repo_download.py` | Downloading and verifying a whole Hugging Face repo |
 | `stt/file_manager_routes.py` | The File Manager and network-share routes, registered with `register(app, Host(...))` |
 | `stt/session_edit.py` | What may be changed in a recorded session's rows, and what it costs |
 | `stt/demo_*.py` | The shippable demo: playback engine, fake backends, egress guards, redaction, synthetic service generator, control window |

@@ -37,6 +37,11 @@ ignore_missing_imports = true
 module = [
     "stt.early_release",
     "stt.speech_gate",
+    "stt.asr_catalog",
+    "stt.asr_model_routes",
+    "stt.repo_download",
+    "stt.translation_model_routes",
+    "stt.voice_model_routes",
     "stt.access_routes",
     "stt.uv_release",
     "stt.file_manager_routes",

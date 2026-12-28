@@ -348,8 +348,8 @@ class TestWhisperCheckpointIsStaged:
     Staging means the real name never holds bytes that failed their checksum.
     """
 
-    def test_the_monolith_routes_it_through_the_staged_downloader(self):
-        source = pathlib.Path("speech_to_text.py").read_text(encoding="utf-8")
+    def test_the_route_uses_the_staged_downloader(self):
+        source = pathlib.Path("stt/asr_model_routes.py").read_text(encoding="utf-8")
         assert "_downloads.download_url_to_file(\n" in source
         assert "expected_sha256=expected_sha256," in source, (
             "the checkpoint's sha256 is in its URL; the staged path must verify it"
