@@ -200,3 +200,21 @@ def test_only_the_operator_may_look(server):
     assert server.http.get("/api/latency").status_code == 403
     assert server.http.get("/api/latency/sessions").status_code == 403
     assert server.http.post("/api/latency/limit", json={"warn_seconds": 5}).status_code == 403
+
+
+def test_a_bar_is_made_of_steps_that_add_up():
+    rows = [(0, 1000, 3000, 3200, 3500), (0, 1000, 900, 1200, None), (0, 1000, None, None, None), (0, 1000, None, 999_000, None)]
+    first, second = cl.points(rows)
+    assert first == {"at": 0, "total": 3.5, "to_text": 1.0, "to_translation": 2.0, "to_sent": 0.2, "to_screen": 0.3}
+    # A translation stamped before the text cannot be shown as a step.
+    assert second == {"at": 0, "total": 1.2, "to_text": 1.0, "to_translation": None, "to_sent": 0.2, "to_screen": None}
+
+
+def test_the_graph_runs_from_oldest_to_newest(timed, server):
+    path, conn = timed
+    conn.execute("UPDATE caption_times SET sent_ms = 201500 WHERE row_id = 3")
+    conn.commit()
+    assert [b["at"] for b in cl.read_points(path)] == [100_000, 200_000]
+    assert [b["at"] for b in cl.read_points(path, 1)] == [200_000]
+    assert len(server.http.get("/api/latency").json["captions"]) == 2
+    assert cl.read_points("/nowhere.db") == []

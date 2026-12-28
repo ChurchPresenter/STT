@@ -33,6 +33,8 @@ from typing import Any, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tu
 TABLE = "caption_times"
 #: Captions the live figure is taken over: about the last three minutes of speech.
 RECENT = 30
+#: Captions the graph shows, one bar each.
+GRAPH = 60
 #: Above this a caption was repaired later, not shown live.
 MAX_SECONDS = 120.0
 DEFAULT_WARN_SECONDS = 8.0
@@ -211,15 +213,50 @@ def summarise(rows: Sequence[Tuple[Any, ...]]) -> Optional[Dict[str, Any]]:
     }
 
 
+def points(rows: Sequence[Tuple[Any, ...]]) -> List[Dict[str, Any]]:
+    """One bar of the graph per row of ``summarise``, in seconds.
+
+    The steps add up to the total. One that did not happen, such as drawing when no page was
+    open, is None.
+    """
+    out = []
+    for spoken, text, translated, sent, shown in rows:
+        end = shown if shown is not None else sent
+        if end is None or not 0 <= end - spoken <= MAX_SECONDS * 1000:
+            continue
+        done = translated if translated is not None and text <= translated <= sent else None
+        out.append({
+            "at": spoken,
+            "total": round((end - spoken) / 1000, 2),
+            "to_text": round((text - spoken) / 1000, 2),
+            "to_translation": round((done - text) / 1000, 2) if done is not None else None,
+            "to_sent": round((sent - (done if done is not None else text)) / 1000, 2),
+            "to_screen": round((shown - sent) / 1000, 2) if shown is not None else None,
+        })
+    return out
+
+
+def _rows(conn: sqlite3.Connection, last: Optional[int]) -> List[Tuple[Any, ...]]:
+    return conn.execute(
+        f"SELECT c.spoken_ms, c.text_ms, t.translation_ts_ms, c.sent_ms, c.shown_ms FROM {TABLE} c "
+        "JOIN transcriptions t ON t.id = c.row_id WHERE c.sent_ms IS NOT NULL ORDER BY c.row_id DESC LIMIT ?",
+        (last if last is not None else -1,)).fetchall()
+
+
+def read_points(database: str, last: int = GRAPH) -> List[Dict[str, Any]]:
+    """The graph's bars for a session, oldest first."""
+    try:
+        with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
+            return points(_rows(conn, last))[::-1]
+    except sqlite3.Error:
+        return []
+
+
 def read(database: str, last: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """A session's figures over its ``last`` captions, or all. None when it was not timed."""
     try:
         with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
-            rows = conn.execute(
-                f"SELECT c.spoken_ms, c.text_ms, t.translation_ts_ms, c.sent_ms, c.shown_ms FROM {TABLE} c "
-                "JOIN transcriptions t ON t.id = c.row_id WHERE c.sent_ms IS NOT NULL ORDER BY c.row_id DESC LIMIT ?",
-                (last if last is not None else -1,)).fetchall()
-            result = summarise(rows)
+            result = summarise(_rows(conn, last))
             if result is not None:
                 model = conn.execute("SELECT mt_model FROM transcriptions WHERE mt_model IS NOT NULL "
                                      "ORDER BY id DESC LIMIT 1").fetchone()

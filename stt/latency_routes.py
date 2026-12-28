@@ -46,7 +46,8 @@ def register(app: Any, host: Host) -> None:
         database = host.state_get("db_name")
         figures = caption_latency.read(database, caption_latency.RECENT) if database else None
         return jsonify({"success": True, "running": bool(host.state_get("running", False)),
-                        "warn_seconds": limit(), "latency": figures})
+                        "warn_seconds": limit(), "latency": figures,
+                        "captions": caption_latency.read_points(database) if database else []})
 
     @app.route("/api/latency/sessions", methods=["GET"])
     def latency_sessions() -> Any:
