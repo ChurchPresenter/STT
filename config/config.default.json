@@ -176,7 +176,7 @@
       "127.0.0.1",
       "::1"
     ],
-    "_settings_ip_whitelist_comment": "IP addresses or CIDR ranges allowed to access settings. Empty array = allow all. Example: ['127.0.0.1', '192.168.1.0/24']",
+    "_settings_ip_whitelist_comment": "IP addresses or CIDR ranges allowed to access settings without a password. This computer always is. Empty array = no other device; they log in with the password. Example: ['127.0.0.1', '192.168.1.0/24']",
     "cloudflare_tunnel": {
       "binary": "cloudflared",
       "_binary_comment": "Path to the cloudflared executable. Bare name = look in our own bin/ dir, then PATH, then the usual install locations. Set a full path only to force a specific build.",

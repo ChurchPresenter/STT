@@ -1,5 +1,8 @@
 """Request origin classification and the socket gate (stt/request_origin.py)."""
 
+import pytest
+
+from stt import request_origin
 from stt.request_origin import (
     GATED_SOCKET_EVENTS,
     ORIGIN_LAN,
@@ -138,3 +141,20 @@ class TestSocketGate:
         # A new display-side event shouldn't start failing silently; gating is
         # opt-in via the explicit set.
         assert socket_event_requires_auth("some_new_event", ORIGIN_TUNNEL) is False
+
+
+@pytest.mark.parametrize("blank", [[], None, [""], ["  ", "# the office"]])
+def test_a_blank_list_lets_in_this_computer_and_nobody_else(blank):
+    for here in ("127.0.0.1", "::1", "localhost"):
+        assert request_origin.address_allowed(here, blank)
+    for other in ("192.168.2.7", "10.0.0.1", "8.8.8.8", "fe80::1", "", None, "nonsense"):
+        assert not request_origin.address_allowed(other, blank)
+
+
+def test_a_listed_address_or_range_is_let_in():
+    listed = ["not an address", " 192.168.2.7 ", "10.1.10.0/24", "10.9.9.9/24", "2001:db8::/32"]
+    for address in ("192.168.2.7", "10.1.10.200", "10.9.9.1", "2001:db8::5"):
+        assert request_origin.address_allowed(address, listed)
+    for address in ("192.168.2.8", "10.1.11.1", "2001:db9::5"):
+        assert not request_origin.address_allowed(address, listed)
+    assert request_origin.address_allowed("192.168.2.8", ["0.0.0.0/0"])
