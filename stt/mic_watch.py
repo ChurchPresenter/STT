@@ -68,7 +68,8 @@ class MicWatch:
 
     @property
     def name(self) -> str:
-        return str((self._device or {}).get("display_name") or "")
+        # Linux lists it as "Audio - Steinberg UR22mkII", the first part being the driver's.
+        return str((self._device or {}).get("display_name") or "").split(" - ")[-1]
 
     def poll(self) -> str:
         """OK; LOST while it is looked for; BACK once, when it is recording again; or GAVE_UP."""

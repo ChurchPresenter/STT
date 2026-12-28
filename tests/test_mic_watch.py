@@ -172,4 +172,5 @@ def test_closing_while_it_is_being_opened_leaves_nothing_recording(desk):
 
 def test_the_messages_name_the_microphone_and_what_to_do():
     assert "Desk" in mw.lost_message("Desk") and "60 seconds" in mw.lost_message("Desk")
+    assert mw.MicWatch(None, MIC, list).name == "Desk"
     assert "press Start" in mw.gave_up_message("") and "the microphone" in mw.gave_up_message("")
