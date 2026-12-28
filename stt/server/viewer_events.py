@@ -33,16 +33,12 @@ def handle_connect():
     srv.emit("connected", {"data": "Connected to Alexs server"})
 
 
-def _translation_on():
-    return bool(srv.config.get("live_translation", {}).get("enabled", False))
-
-
 def handle_caption_shown(data):
-    """A viewer page has drawn these captions. Viewers need no login, so nothing here is
-    believed beyond that: see ScreenTimes.shown. With translation on, the original text's
-    pages are not what is being timed."""
-    if isinstance(data, dict) and bool(data.get("translated")) == _translation_on():
-        srv._screen_times.shown(srv._ts_get("db_name"), data.get("ids"), time.time())
+    """A viewer page has drawn this. Viewers need no login, so nothing here is believed beyond
+    that: see ScreenTimes.shown."""
+    if isinstance(data, dict):
+        srv._screen_times.shown(srv._ts_get("db_name"), "translation" if data.get("translated") else "text",
+                                data.get("ids"), data.get("mark"), time.time())
 
 
 def handle_disconnect():
@@ -793,6 +789,7 @@ def emit_new_entries():
         if not is_running:
             # Send empty data when stopped so frontend clears the display
             entries = []
+            live_spoken = 0
             in_progress = ""
             in_progress_start = 0
             in_progress_end = 0
@@ -800,6 +797,7 @@ def emit_new_entries():
             # Get finalized entries from database (now includes id, timestamp, text, start_time, end_time)
             entries = get_new_entries()
             # Get in-progress text (not yet saved to DB)
+            live_spoken = srv._ts_get("live_spoken_ms", 0)  # before the text, which may have grown since
             in_progress = srv._ts_get("live_text", "")
             in_progress_start = srv._ts_get("live_start", 0)
             in_progress_end = srv._ts_get("live_end", 0)
@@ -900,9 +898,10 @@ def emit_new_entries():
         emit_data["delay_seconds"] = delay_seconds
         if delay_enabled:
             emit_data["delay_enabled"] = True
+        emit_data["latency_mark"] = srv._screen_times.sent(
+            srv._ts_get("db_name"), "text", [s["id"] for s in segments if not s.get("denied")],
+            live_spoken if in_progress_segment and in_progress.strip() else 0, time.time())
         srv.socketio.emit("transcription_update", emit_data)
-        if not _translation_on():
-            srv._screen_times.sent(srv._ts_get("db_name"), [s["id"] for s in segments if not s.get("denied")], time.time())
 
         # Emit audio level only if transcription is running
         is_running = srv._ts_get("running", False)

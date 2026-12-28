@@ -84,18 +84,16 @@
             background: var(--bg-elevated);
             color: var(--text-secondary);
         }
-        :root { --lat-text: #338ced; --lat-trans: #e76624; --lat-sent: #00a888; --lat-screen: #d28e05; }
-        :root[data-theme="light"] { --lat-text: #257de0; --lat-trans: #f47230; --lat-sent: #00b894; --lat-screen: #f2a600; }
-        .latency-head { display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; }
-        .latency-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; align-content: flex-start; font-size: 0.85em; color: var(--text-secondary); }
-        .latency-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
-        .latency-legend b { color: var(--text-primary); font-weight: 600; }
+        :root { --lat-text: #338ced; --lat-trans: #e76624; }
+        :root[data-theme="light"] { --lat-text: #257de0; --lat-trans: #f47230; }
+        .latency-heads { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+        .latency-heads i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
         .latency-plot { position: relative; height: 220px; margin-top: 12px; }
         .latency-plot svg { display: block; width: 100%; height: 100%; }
         .latency-plot text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-        .latency-plot .bar { outline: none; }
-        .latency-plot .bar:hover .seg, .latency-plot .bar:focus .seg { filter: brightness(1.18); }
-        .latency-plot .bar:focus-visible .hit { stroke: var(--accent); }
+        .latency-plot .hit { outline: none; }
+        .latency-plot .hit .cross, .latency-plot .hit .ring { opacity: 0; }
+        .latency-plot .hit:hover .cross, .latency-plot .hit:focus .cross, .latency-plot .hit:hover .ring, .latency-plot .hit:focus .ring { opacity: 1; }
         .latency-tip { position: absolute; z-index: 2; top: 0; pointer-events: none; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.82em; color: var(--text-secondary); white-space: nowrap; }
         .latency-tip b { color: var(--text-primary); }
         .latency-tip i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px; }
@@ -114,33 +112,27 @@
 {% block content %}
 <div class="health-section-title">Latency</div>
 <div class="stat-card latency-card" id="c-lat">
-    <div class="latency-head">
-        <div>
-            <div class="stat-label"><span class="dot"></span><span id="m-lat-label">Spoken to on screen</span></div>
-            <div class="stat-value" id="m-lat">—</div>
-            <div class="stat-sub" id="m-lat-sub"></div>
-        </div>
-        <ul class="latency-legend" id="lat-legend"></ul>
-    </div>
+    <div class="latency-heads" id="lat-heads"></div>
+    <div class="stat-sub" id="m-lat-sub"></div>
     <div class="latency-plot" id="lat-plot"><div class="latency-tip" id="lat-tip" role="status" hidden></div></div>
 </div>
 <details class="latency-more" id="lat-more">
     <summary>Compare sessions, set the limit, see the numbers</summary>
     <p>
-        <label for="lat-limit">Show in yellow when the usual time is over</label>
+        <label for="lat-limit">Show in yellow when the usual wait is over</label>
         <input type="number" id="lat-limit" min="0.5" max="120" step="0.5"> seconds
         <span id="lat-limit-msg" role="status"></span>
     </p>
     <div class="latency-table"><table>
-        <thead><tr><th>Session</th><th>Usual</th><th>Slowest 1 in 10</th><th>Speech to text</th><th>Translation</th><th>Measured to</th><th>Models</th></tr></thead>
-        <tbody id="lat-sessions"><tr><td colspan="7">Loading…</td></tr></tbody>
+        <thead><tr><th>Session</th><th>Word to transcription</th><th>Word to translation</th><th>Slowest 1 in 10</th><th>Measured to</th><th>Models</th></tr></thead>
+        <tbody id="lat-sessions"><tr><td colspan="6">Loading…</td></tr></tbody>
     </table></div>
     <div class="latency-table latency-numbers"><table>
         <caption>The captions in the graph, newest first (seconds)</caption>
-        <thead><tr><th>Said at</th><th>Total</th><th>Speech to text</th><th>Translation</th><th>Sending</th><th>Drawing</th></tr></thead>
+        <thead><tr><th>Said at</th><th>Word to transcription</th><th>Word to translation</th><th>Longest wait</th><th>After the last word: speech to text</th><th>then translation</th></tr></thead>
         <tbody id="lat-numbers"></tbody>
     </table></div>
-    <p>Measured from when the sound reaches this computer. Delay in the microphone or sound desk before that, and in a projector or another program showing the captions, is not included.</p>
+    <p>Every spoken word is timed, from its sound reaching this computer to text with it being on a screen, live text included. A point in the graph is the average over one caption's words. Delay in the microphone or sound desk before that, and in a projector or another program showing the captions, is not included.</p>
 </details>
 
 <div class="health-section-title">Transcription &amp; Models</div>

@@ -1,17 +1,22 @@
-"""How long a spoken word takes to reach the screen.
+"""How long a word takes from being said to being on the screen.
 
-Four moments per caption, all on the server's own clock:
+Measured twice, for every word: until its transcription is on screen, and until a translation
+that covers it is. A listener waits for the word, not for the caption: with a translation that
+starts when the sentence is over, the first word waits for the whole sentence too.
 
-* **spoken**: when the sound of its last word reached the server. Each piece of sound is stamped
-  as it arrives (``TimedQueue``), and the speech model says where in the sound the word ended
+All times are the server's own:
+
+* **said**: when the sound of the word reached the server. Each piece of sound is stamped as it
+  arrives (``TimedQueue``), and the speech model says where in the sound a word ended
   (``AudioClock`` turns that into a time).
-* **text**: the caption was written.
-* **sent**: it left for the screens, translated if translation is on.
-* **shown**: the first open viewer page said it had drawn all of it. The page only says so; the
-  time is taken here, so its own clock does not matter.
+* **sent**: when text that reaches as far as that word first left for the screens, whether it was
+  live text or a finished caption.
+* **shown**: when the first open viewer page said it had drawn it. The page only says so; the time
+  is taken here, so its own clock does not matter.
 
-They are kept in the session's own database, in ``caption_times``, so services can be compared.
-What happens before the sound reaches this machine, and in a projector after it, is not seen.
+They are kept in the session's own database: ``caption_times`` has each caption's last word, and
+``screen_times`` what was sent and drawn. What happens before the sound reaches this machine, and
+in a projector after it, is not seen.
 
 Stdlib-only so it can be imported and unit-tested without the monolith.
 """
@@ -20,6 +25,7 @@ from __future__ import annotations
 
 import bisect
 import glob
+import json
 import os
 import queue
 import sqlite3
@@ -31,10 +37,11 @@ from contextlib import closing
 from typing import Any, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 TABLE = "caption_times"
-#: Captions the live figure is taken over: about the last three minutes of speech.
-RECENT = 30
-#: Captions the graph shows, one bar each.
-GRAPH = 60
+SCREEN_TABLE = "screen_times"
+#: What is timed: the transcription, and its translation.
+KINDS = TEXT, TRANSLATION = "text", "translation"
+#: Captions the live figures and the graph are taken over: about the last six minutes of speech.
+RECENT = 60
 #: Above this a caption was repaired later, not shown live.
 MAX_SECONDS = 120.0
 DEFAULT_WARN_SECONDS = 8.0
@@ -75,7 +82,9 @@ class AudioClock:
 
 def ensure_table(conn: sqlite3.Connection) -> None:
     conn.execute(f"CREATE TABLE IF NOT EXISTS {TABLE} (row_id INTEGER PRIMARY KEY, spoken_ms INTEGER NOT NULL, "
-                 "text_ms INTEGER NOT NULL, sent_ms INTEGER, shown_ms INTEGER)")
+                 "text_ms INTEGER NOT NULL)")
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {SCREEN_TABLE} (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, "
+                 "row_id INTEGER, spoken_ms INTEGER, sent_ms INTEGER NOT NULL, shown_ms INTEGER)")
 
 
 class SpokenTimes:
@@ -109,45 +118,67 @@ class SpokenTimes:
 
 
 class ScreenTimes:
-    """The web side: notes when captions were sent and drawn, on a thread of its own so that
+    """The web side: notes when words were sent and drawn, on a thread of its own so that
     neither sending a caption nor a page's message ever waits for the database."""
 
     def __init__(self, write_every: float = 1.0) -> None:
         self._every = write_every
         self._lock = threading.Lock()
-        self._database = ""
-        self._sent: Dict[int, float] = {}
-        self._shown: Set[int] = set()
-        self._todo: List[Tuple[str, str, int, int]] = []
         self._thread: Optional[threading.Thread] = None
+        #: (database, kind, row id, spoken ms, sent ms, shown ms). The shown time comes later,
+        #: as an entry of its own with the same first four.
+        self._todo: List[Tuple[str, str, Optional[int], Optional[int], int, Optional[int]]] = []
+        self._forget("")
 
-    def sent(self, database: Optional[str], ids: Iterable[int], now: float) -> None:
-        """These captions are in the update going out now. Only the first time counts."""
+    def _forget(self, database: str) -> None:
+        self._database = database
+        #: Finished captions (row ids) and live text (marks) sent, and not yet drawn.
+        self._sent: Dict[Tuple[str, str, int], Tuple[float, Optional[int]]] = {}
+        self._seen: Set[Tuple[str, int]] = set()
+        self._reached: Dict[str, int] = {}
+        self._mark = 0
+
+    def sent(self, database: Optional[str], kind: str, ids: Iterable[int], spoken_ms: Optional[int],
+             now: float) -> int:
+        """An update of ``kind`` is going out with these finished captions, and with live text
+        whose last word was said at ``spoken_ms``. Only the first time counts. Returns the mark
+        a page sends back when it has drawn the live text, 0 for none."""
         if not database:
-            return
+            return 0
         with self._lock:
             if database != self._database:
-                self._database, self._sent, self._shown = database, {}, set()
+                self._forget(database)
             for i in ids:
-                if i not in self._sent:
-                    self._sent[i] = now
-                    self._add("sent_ms", i, now)
+                if (kind, i) not in self._seen:
+                    self._seen.add((kind, i))
+                    self._sent[kind, "row", i] = now, None
+                    self._add(kind, i, None, now, None)
+            if not spoken_ms or spoken_ms <= self._reached.get(kind, 0):
+                return 0
+            self._reached[kind] = spoken_ms
+            self._mark += 1
+            self._sent[kind, "mark", self._mark] = now, spoken_ms
+            self._add(kind, None, spoken_ms, now, None)
+            for old in [k for k, v in self._sent.items() if now - v[0] > MAX_SECONDS]:
+                del self._sent[old]
+            return self._mark
 
-    def shown(self, database: Optional[str], ids: Any, now: float) -> None:
-        """A page says these are on its screen. Anyone may open a viewer page, so only captions
-        just sent are accepted, and only once."""
-        if not isinstance(ids, list):
-            return
+    def shown(self, database: Optional[str], kind: Any, ids: Any, mark: Any, now: float) -> None:
+        """A page says these are on its screen. Anyone may open a viewer page, so only what was
+        just sent is accepted, and only once."""
         with self._lock:
-            if not database or database != self._database:
+            if not database or database != self._database or kind not in KINDS:
                 return
-            for i in ids[:50]:
-                if type(i) is int and i in self._sent and i not in self._shown and now - self._sent[i] <= MAX_SECONDS:
-                    self._shown.add(i)
-                    self._add("shown_ms", i, now)
+            said = [("row", i) for i in ids[:50]] if isinstance(ids, list) else []
+            for what, i in [*said, ("mark", mark)]:
+                sent = self._sent.pop((kind, what, i), None) if type(i) is int else None
+                if sent is not None and now - sent[0] <= MAX_SECONDS:
+                    self._add(kind, i if what == "row" else None, sent[1], sent[0], now)
 
-    def _add(self, column: str, row_id: int, now: float) -> None:
-        self._todo.append((self._database, column, row_id, int(now * 1000)))
+    def _add(self, kind: str, row_id: Optional[int], spoken_ms: Optional[int], sent: float,
+             shown: Optional[float]) -> None:
+        self._todo.append((self._database, kind, row_id, spoken_ms, int(sent * 1000),
+                           int(shown * 1000) if shown is not None else None))
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True, name="CaptionTimes")
             self._thread.start()
@@ -167,10 +198,16 @@ class ScreenTimes:
         for database in {t[0] for t in todo}:
             try:
                 with closing(sqlite3.connect(f"file:{_quote(database)}?mode=rw", uri=True, timeout=10)) as conn:
-                    for name, column, row_id, ms in todo:
-                        if name == database:
-                            conn.execute(f"UPDATE {TABLE} SET {column} = ? WHERE row_id = ? AND {column} IS NULL",
-                                         (ms, row_id))
+                    ensure_table(conn)
+                    for name, kind, row_id, spoken, sent, shown in todo:
+                        if name != database:
+                            continue
+                        if shown is None:
+                            conn.execute(f"INSERT INTO {SCREEN_TABLE} (kind, row_id, spoken_ms, sent_ms) "
+                                         "VALUES (?, ?, ?, ?)", (kind, row_id, spoken, sent))
+                        else:
+                            conn.execute(f"UPDATE {SCREEN_TABLE} SET shown_ms = ? WHERE kind = ? AND row_id IS ? "
+                                         "AND spoken_ms IS ?", (shown, kind, row_id, spoken))
                     conn.commit()
             except sqlite3.Error:
                 pass  # a figure is missing; the caption is not
@@ -182,81 +219,107 @@ def _quote(path: str) -> str:
     return quote(os.path.abspath(path).replace(os.sep, "/"))
 
 
-def summarise(rows: Sequence[Tuple[Any, ...]]) -> Optional[Dict[str, Any]]:
-    """The figures for ``(spoken, text, translated, sent, shown)`` rows in milliseconds.
+def word_times(spoken_ms: int, words_json: Optional[str], start: float, end: float, text: str) -> List[int]:
+    """When each word of a caption was said. Its last one was at ``spoken_ms``.
 
-    When a page was open the end is when it was drawn, else when it was sent: ``on_screen``
-    says which. The two are never mixed in one figure.
+    The speech model's own word times place the others. A model that keeps none gets its words
+    spread evenly over the caption, which is right to a few tenths of a second.
     """
-    sent = [r for r in rows if r[3] is not None]
-    shown = [r for r in sent if r[4] is not None]
-    on_screen = len(shown) * 2 >= len(sent) and bool(shown)
-    use, end = (shown, 4) if on_screen else (sent, 3)
-    use = [r for r in use if 0 <= r[end] - r[0] <= MAX_SECONDS * 1000]
-    if not use:
-        return None
-
-    def middle(values: Sequence[float]) -> Optional[float]:
-        return round(statistics.median(values) / 1000, 2) if values else None
-
-    totals = sorted(r[end] - r[0] for r in use)
-    translated = [r for r in use if r[2] is not None and r[1] <= r[2] <= r[3]]
-    return {
-        "captions": len(use),
-        "on_screen": on_screen,
-        "median": middle(totals),
-        "p90": round(totals[min(len(totals) - 1, int(len(totals) * 0.9))] / 1000, 2),
-        "to_text": middle([r[1] - r[0] for r in use]),
-        "to_translation": middle([r[2] - r[1] for r in translated]),
-        "to_sent": middle([r[3] - (r[2] if r in translated else r[1]) for r in use]),
-        "to_screen": middle([r[4] - r[3] for r in use]) if on_screen else None,
-    }
-
-
-def points(rows: Sequence[Tuple[Any, ...]]) -> List[Dict[str, Any]]:
-    """One bar of the graph per row of ``summarise``, in seconds.
-
-    The steps add up to the total. One that did not happen, such as drawing when no page was
-    open, is None.
-    """
-    out = []
-    for spoken, text, translated, sent, shown in rows:
-        end = shown if shown is not None else sent
-        if end is None or not 0 <= end - spoken <= MAX_SECONDS * 1000:
-            continue
-        done = translated if translated is not None and text <= translated <= sent else None
-        out.append({
-            "at": spoken,
-            "total": round((end - spoken) / 1000, 2),
-            "to_text": round((text - spoken) / 1000, 2),
-            "to_translation": round((done - text) / 1000, 2) if done is not None else None,
-            "to_sent": round((sent - (done if done is not None else text)) / 1000, 2),
-            "to_screen": round((shown - sent) / 1000, 2) if shown is not None else None,
-        })
-    return out
-
-
-def _rows(conn: sqlite3.Connection, last: Optional[int]) -> List[Tuple[Any, ...]]:
-    return conn.execute(
-        f"SELECT c.spoken_ms, c.text_ms, t.translation_ts_ms, c.sent_ms, c.shown_ms FROM {TABLE} c "
-        "JOIN transcriptions t ON t.id = c.row_id WHERE c.sent_ms IS NOT NULL ORDER BY c.row_id DESC LIMIT ?",
-        (last if last is not None else -1,)).fetchall()
-
-
-def read_points(database: str, last: int = GRAPH) -> List[Dict[str, Any]]:
-    """The graph's bars for a session, oldest first."""
     try:
-        with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
-            return points(_rows(conn, last))[::-1]
-    except sqlite3.Error:
-        return []
+        ends = [int(w["e_ms"]) for w in json.loads(words_json)] if words_json else []
+    except (ValueError, TypeError, KeyError):
+        ends = []
+    if ends:
+        return [spoken_ms - max(0, ends[-1] - e) for e in ends]
+    count = len(text.split())
+    length = max(0.0, min(end - start, MAX_SECONDS)) * 1000
+    return [int(spoken_ms - length * (count - 1 - i) / count) for i in range(count)]
+
+
+class Reached:
+    """Up to which spoken word the screen had got, and when."""
+
+    def __init__(self, events: Iterable[Tuple[int, int]]) -> None:
+        """``events`` are (last word said at, on screen at)."""
+        self._words: List[int] = []
+        self._times: List[int] = []
+        for at, word in sorted((at, word) for word, at in events):
+            if not self._words or word > self._words[-1]:
+                self._words.append(word)
+                self._times.append(at)
+
+    def wait(self, word: int) -> Optional[float]:
+        """Seconds from a word being said to its being on screen. None when it never was."""
+        i = bisect.bisect_left(self._words, word - 1)
+        if i == len(self._words):
+            return None
+        seconds = (self._times[i] - word) / 1000
+        return max(0.0, seconds) if seconds <= MAX_SECONDS else None
+
+
+def _middle(values: Sequence[float]) -> Optional[float]:
+    return round(statistics.median(values), 2) if values else None
+
+
+def _tenth(values: Sequence[float]) -> float:
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(len(ordered) * 0.9))], 2)
+
+
+def measure(captions: Sequence[Tuple[Any, ...]], screen: Sequence[Tuple[Any, ...]]) -> Optional[Dict[str, Any]]:
+    """The figures and the graph's points.
+
+    ``captions``: (row id, spoken, text saved, translated, words_json, start, end, text), oldest
+    first. ``screen``: (kind, row id or None, spoken or None, sent, shown or None).
+
+    For each kind, over every word: the usual wait and the slowest tenth. When a page was open
+    a wait ends when it was drawn, else when it was sent: ``on_screen`` says which, and the two
+    are never mixed.
+    """
+    said = {c[0]: c[1] for c in captions}
+    points = [{"at": c[1], "to_text": round((c[2] - c[1]) / 1000, 2),
+               "to_translation": round((c[3] - c[2]) / 1000, 2) if c[3] is not None and c[3] >= c[2] else None}
+              for c in captions]
+    result: Dict[str, Any] = {}
+    for kind in KINDS:
+        finished = [s for s in screen if s[0] == kind and s[1] in said]
+        drawn = sum(s[4] is not None for s in finished)
+        on_screen = bool(drawn) and drawn * 2 >= len(finished)
+        end = 4 if on_screen else 3
+        reached = Reached((said[s[1]] if s[1] is not None else s[2], s[end]) for s in screen
+                          if s[0] == kind and s[end] is not None and (s[1] is None or s[1] in said))
+        every: List[float] = []
+        for caption, point in zip(captions, points):
+            waits = [reached.wait(w) for w in word_times(caption[1], *caption[4:8])]
+            known = [w for w in waits if w is not None]
+            whole = bool(known) and len(known) == len(waits)
+            point[kind] = round(sum(known) / len(known), 2) if whole else None
+            point[f"{kind}_most"] = round(max(known), 2) if whole else None
+            every += known if whole else []
+        result[kind] = {"median": _middle(every), "p90": _tenth(every), "on_screen": on_screen} if every else None
+    points = [p for p in points if any(p[kind] is not None for kind in KINDS)]
+    if not points:
+        return None
+    return {**result, "captions": len(points), "points": points,
+            "to_text": _middle([p["to_text"] for p in points]),
+            "to_translation": _middle([p["to_translation"] for p in points if p["to_translation"] is not None])}
 
 
 def read(database: str, last: Optional[int] = None) -> Optional[Dict[str, Any]]:
     """A session's figures over its ``last`` captions, or all. None when it was not timed."""
     try:
         with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
-            result = summarise(_rows(conn, last))
+            captions = conn.execute(
+                "SELECT c.row_id, c.spoken_ms, c.text_ms, t.translation_ts_ms, t.words_json, COALESCE(t.start_time, 0), "
+                f"COALESCE(t.end_time, 0), t.text FROM {TABLE} c JOIN transcriptions t ON t.id = c.row_id "
+                "ORDER BY c.row_id DESC LIMIT ?", (last if last is not None else -1,)).fetchall()[::-1]
+            if not captions:
+                return None
+            # Nothing said in these captions can have been on a screen before this.
+            since = captions[0][1] - int(MAX_SECONDS * 1000) if last is not None else 0
+            screen = conn.execute(f"SELECT kind, row_id, spoken_ms, sent_ms, shown_ms FROM {SCREEN_TABLE} "
+                                  "WHERE sent_ms >= ?", (since,)).fetchall()
+            result = measure(captions, screen)
             if result is not None:
                 model = conn.execute("SELECT mt_model FROM transcriptions WHERE mt_model IS NOT NULL "
                                      "ORDER BY id DESC LIMIT 1").fetchone()
@@ -266,7 +329,7 @@ def read(database: str, last: Optional[int] = None) -> Optional[Dict[str, Any]]:
         return None
 
 
-def recent_sessions(folder: str, limit: int = 8, look_at: int = 40) -> List[str]:
+def recent_sessions(folder: str, look_at: int = 40) -> List[str]:
     """The newest session databases below ``folder``, newest first, at most ``look_at`` of them."""
     found = glob.glob(os.path.join(glob.escape(folder), "**", "*.db"), recursive=True)
     return sorted(found, key=lambda p: os.path.basename(p), reverse=True)[:look_at]

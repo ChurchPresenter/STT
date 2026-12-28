@@ -146,3 +146,13 @@ def test_a_caption_closed_early_is_marked():
     t.feed(spoken(LONG))
     assert [s["closed"] for s in t.update_segments()["completed_segments"]] == [True]
     assert "closed" not in t.force_finalize()
+
+
+def test_it_says_where_the_last_word_of_the_live_and_the_finished_text_ended():
+    t = StreamingLiveTranscriber()
+    t.feed(words(" Good", " day", ".", " Next"))
+    t.update_segments()
+    assert (t.last_spoken_end, t.live_spoken_end) == (2.5, 3.5)
+    t.feed(words(" one", ".", start=4.0))
+    t.update_segments()
+    assert (t.last_spoken_end, t.live_spoken_end) == (5.5, None)

@@ -155,13 +155,14 @@ on the status page. It is refused before it loads when the card has too little f
 `stt/optional_deps.py` picks the ready-made build of the library: CUDA with an NVIDIA card, Metal
 on a Mac, else CPU, and never a source build.
 
-**Latency is measured on the server's clock only.** `stt/caption_latency.py` times each caption
-from its last spoken word to the screen, in the session's `caption_times` table, and the Health
-page shows it. Sound is stamped as it enters the queue, not when the loop gets to it, and a
-recogniser must set `last_spoken_end` when it finishes a segment, or None when it cannot know. The
-row's own `end_time` is not good enough: Whisper's is up to two seconds out. The viewer page only
-says that a caption is completely drawn (`caption_shown`); it needs no login, so nothing in that
-message is believed beyond a caption just sent.
+**Latency is measured per spoken word, on the server's clock only.** `stt/caption_latency.py` asks,
+for every word, when text reaching that far was first on a screen: once for the transcription, once
+for the translation, live text and finished captions alike. Timing only a caption's last word hid
+that the first one waits for the whole sentence. Sound is stamped as it enters the queue, not when
+the loop gets to it, and a recogniser must set `last_spoken_end` when it finishes a segment (None
+when it cannot know) and say where its live text ends. The row's own `end_time` is not good enough:
+Whisper's is up to two seconds out. The viewer page only says what is completely drawn
+(`caption_shown`); it needs no login, so nothing in that message is believed beyond text just sent.
 
 **A recorded session can be edited, but only deliberately.** `stt/session_edit.py` backs
 the File Manager's Edit button (`/api/file-manager/db-rows` to read at full length,

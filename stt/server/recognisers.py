@@ -682,6 +682,7 @@ class WhisperLiveTranscriber:
         self.same_output_count = 0
         self.end_time_for_same_output = None
         self._last_seg_confidence = {}  # Word-level confidence from last segment
+        self.live_words_from = 0.0
         self.last_spoken_end = None  # Where the last finished segment's last word ended
 
         # Threading lock for buffer access
@@ -851,6 +852,7 @@ class WhisperLiveTranscriber:
         last_seg = segments[-1]
         self.current_out = last_seg.get('text', '').strip()
         # Store last segment's confidence data for finalization
+        self.live_words_from = self.timestamp_offset  # its word times count from here
         self._last_seg_confidence = {
             k: last_seg[k] for k in ('words', 'avg_logprob', 'no_speech_prob', 'language') if k in last_seg
         }

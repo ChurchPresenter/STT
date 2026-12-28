@@ -370,7 +370,7 @@
           const mode = window.displayConfig?.translationMode || 'transcribe';
           if (mode === 'translate' || mode === 'both') {
             updateTranslationDisplay(data);
-            if (mode === 'translate') reportDrawnCaptions(socket, data, true);
+            if (mode === 'translate' && data.enabled) reportDrawnCaptions(socket, data, true);
           }
         });
 
