@@ -39,20 +39,25 @@
 
         // Only meaningful mid-run: a stopped session has no microphone to be
         // quiet, and the flag is stale until the next start.
-        const stalled = !!(state && state.running && state.audio_stalled);
+        // Unplugged: known at once, and being looked for (stt/mic_watch.py). It wins over both.
+        const lost = !!(state && state.running && state.audio_lost);
+        const stalled = !lost && !!(state && state.running && state.audio_stalled);
         // Audio arriving but every sample exactly zero: the OS is withholding
         // the signal. A refused macOS microphone permission looks like this —
         // the device lists, opens and streams, and the meter reads like a quiet
         // room. Stalled wins: no data at all says more than zeroed data.
-        const silent = !stalled && !!(state && state.running && state.audio_silent);
-        if (!stalled && !silent) {
+        const silent = !lost && !stalled && !!(state && state.running && state.audio_silent);
+        if (!lost && !stalled && !silent) {
           container.style.display = 'none';
           return;
         }
         container.style.display = 'flex';
         dot.classList.remove('warning', 'inactive', 'active', 'starting');
         dot.classList.add('error');
-        if (stalled) {
+        if (lost) {
+          text.textContent = 'Microphone disconnected';
+          text.title = state.error || 'Plug the microphone back in. STT is looking for it.';
+        } else if (stalled) {
           text.textContent = 'No audio for 10s+';
           text.title = 'The microphone has sent no audio for over 10 seconds. '
             + 'Check that it is connected, unmuted, and not in use by another application.';

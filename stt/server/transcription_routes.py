@@ -559,6 +559,7 @@ def force_reset_transcription():
         srv.transcription_state["loaded_model"] = ""
         srv.transcription_state["audio_stalled"] = False
         srv.transcription_state["audio_silent"] = False
+        srv.transcription_state["audio_lost"] = False
         srv.transcription_state["is_file_playback"] = False
         srv.transcription_state["playback_source"] = None
         srv.transcription_state["playback_duration"] = None

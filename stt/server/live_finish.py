@@ -195,12 +195,16 @@ def finish_live_session(worker):
             srv.transcription_state["status"] = "stopped"
             srv.transcription_state["message"] = "Transcription stopped"
             srv.transcription_state["error"] = None
+            if worker.end_reason:  # it ended by itself, and the page says why
+                srv.transcription_state["status"] = "error"
+                srv.transcription_state["error"] = worker.end_reason
             # A stopped session has no microphone left to be quiet, and
             # the flag would otherwise stay true until the next run's
             # first loop iteration — long enough for the live page to
             # keep warning about a mic nobody is using.
             srv.transcription_state["audio_stalled"] = False
             srv.transcription_state["audio_silent"] = False
+            srv.transcription_state["audio_lost"] = False
             # Drop file-playback markers so the live-settings trackbar
             # doesn't linger after an end-of-file (or any) stop.
             srv.transcription_state["is_file_playback"] = False

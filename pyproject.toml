@@ -56,6 +56,7 @@ module = [
     "stt.config_secrets",
     "stt.text_utils",
     "stt.digital_silence",
+    "stt.mic_watch",
     "stt.formatting",
     "stt.segments",
     "stt.config_utils",

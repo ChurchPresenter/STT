@@ -565,6 +565,7 @@ if mp_manager is not None:
             "audio_level": 0,  # Audio level for histogram (0-100)
             "audio_db": -60,  # Audio level in decibels
             "audio_stalled": False,  # True when ffmpeg has produced no audio for 10s+ (mic muted/unplugged) — mirrors FFmpegAudioCapture.is_stalled
+            "audio_lost": False,  # True while an unplugged microphone is being looked for — stt/mic_watch.py
             "audio_silent": False,  # True when audio arrives but every sample has been exactly 0 for 10s+ (macOS mic permission denied, device muted) — stt/digital_silence.py
             "audio_energy": 0,  # Raw audio energy (RMS)
             "start_time": 0,  # epoch seconds when transcription became active; 0 = not running

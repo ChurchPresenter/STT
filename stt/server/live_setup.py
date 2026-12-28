@@ -22,6 +22,7 @@ from stt import (
 from stt.caption_latency import SpokenTimes, TimedQueue
 from stt.coercion import coerce_int
 from stt.hypothesis_buffer import LocalAgreementBuffer
+from stt.mic_watch import MicWatch
 from stt.session_meta import asr_row_label as _session_asr_row_label
 
 srv: Any = None
@@ -184,7 +185,7 @@ def read_live_settings(worker, run):
 
 def open_live_audio(worker, run):
     """Open the chosen microphone or test file. Returns False when the session must not go on."""
-    from stt.audio_capture import create_compatible_audio_source
+    from stt.audio_capture import create_compatible_audio_source, list_audio_devices
 
     # A configured file path wins: when default_microphone points at an
     # existing file (a "Test Audio File" selection), drive the pipeline from
@@ -198,12 +199,14 @@ def open_live_audio(worker, run):
         # ALSA enumeration first, since plughw:N,0 indices are not stable across
         # reboots (USB vs onboard/GPU HDA cards can enumerate in either order).
         resolved_device = None
+        run.known_devices = []
         saved_mic_name = run.audio_config.get("default_microphone_name", "")
         if saved_mic_name:
             try:
-                from stt.audio_capture import list_audio_devices, FFmpegAudioCapture
+                from stt.audio_capture import FFmpegAudioCapture
                 markers = run.audio_config.get("deprioritize_device_markers", [])
                 current_devices = list_audio_devices(deprioritize_markers=markers)
+                run.known_devices = current_devices
                 matched = FFmpegAudioCapture.resolve_device_by_name(saved_mic_name, current_devices)
                 if matched:
                     resolved_device = matched["name"]
@@ -278,6 +281,9 @@ def open_live_audio(worker, run):
                 srv.transcription_state["is_file_playback"] = False
                 srv.transcription_state["playback_source"] = None
                 srv.transcription_state["playback_duration"] = None
+            if not os.path.isfile(device):
+                known = next((d for d in run.known_devices if d.get("name") == device), None)
+                run.mic_watch = MicWatch(worker.source, known, list_audio_devices)
             break  # Success! Exit the loop
         except Exception as e:
             print(f"[WARN] Audio device '{device}' failed: {e}")
@@ -577,6 +583,7 @@ def open_live_session(worker, run):
     # (devices still list and open, every sample is 0).
     run.digital_silence = _digital_silence.DigitalSilence()
     srv.transcription_state["audio_silent"] = False
+    srv.transcription_state["audio_lost"] = False
     return True
 
 
