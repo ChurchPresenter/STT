@@ -8,12 +8,13 @@ import pytest
 from stt.config_secrets import MASK, drop_unchanged, is_secret, is_shipped_password, masked, share_password
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "speech_to_text.py").read_text(encoding="utf-8")
+SOURCE = "\n".join((ROOT / name).read_text(encoding="utf-8")
+                   for name in ("speech_to_text.py", "stt/file_manager_routes.py"))
 
 
 def body_of(route, method):
     start = SOURCE.index(f'@app.route("{route}", methods=["{method}"])')
-    end = SOURCE.find("\n@app.route(", start + 1)
+    end = SOURCE.find("@app.route(", start + 1)
     return SOURCE[start:end]
 
 

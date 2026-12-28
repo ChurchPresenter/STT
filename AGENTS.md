@@ -98,6 +98,7 @@ The server is mostly a monolith — most changes land in `speech_to_text.py`.
 | `stt/model_catalog.py` | The shipped faster-whisper catalogue as a floor under the on-disk cache |
 | `stt/model_files.py` | Download manifests, file verification, per-family "is this model loadable" |
 | `stt/start_watch.py` | Judges a start that is dead or wedged, so STARTING always resolves |
+| `stt/file_manager_routes.py` | The File Manager and network-share routes, registered with `register(app, Host(...))` |
 | `stt/session_edit.py` | What may be changed in a recorded session's rows, and what it costs |
 | `stt/demo_*.py` | The shippable demo: playback engine, fake backends, egress guards, redaction, synthetic service generator, control window |
 | `scripts/` | Dev-only tools: fixture recorder, demo session builder |
@@ -137,6 +138,12 @@ exports and the File Manager keep the whole service.
 ## Conventions
 
 - **New logic goes in `stt/` modules, not speech_to_text.py.** The monolith cannot be imported by tests (import-time side effects), so any new pure logic — and logic being touched anyway — belongs in an importable `stt/` module with unit tests shipped in the same commit. `stt/` modules must import clean with stdlib only (CI installs no ML deps), take config/paths as explicit parameters (never read the monolith's globals), and be fully type-annotated (mypy enforces `disallow_untyped_defs` on the logic modules — see pyproject). The monolith re-imports the names via thin wrappers so call sites stay unchanged.
+- **Routes move out of the monolith one group at a time**, as `stt/<group>_routes.py` with a
+  `register(app, host)`. `Host` names everything the routes use of the server. The settings and
+  the session state go in as **functions, never values**: the server rebinds both while it runs,
+  and a copy taken at registration goes on answering with settings that were since reset. Flask
+  is imported inside `register`, so the module still imports with the stdlib alone. Any audit
+  that reads `speech_to_text.py` for routes has to read these files too.
 - **Tests**: no fixed-time sleeps (wait on events/poll with deadline), deterministic, `tmp_path` for filesystem/sqlite, assert behavior rather than incidental values. Coverage target is 85% per logic module; the `stt/` package total deliberately includes untested IO-heavy code and understates the logic layer — don't add coverage omits.
 - **Service recordings never enter the repository.** A caption is verbatim congregation speech, often naming people present. Code is public — `stt/translation_replay.py` and its tests are in the repo and run everywhere. The material is not: session databases (`tests/fixtures/sessions/`), replay runs (`*.replay.json`), and the caption fixture (`tests/fixtures/real_captions.json`) are gitignored, and the cases needing them `pytest.skip` when absent so CI stays green. When a rule was found by a real caption, put a **constructed** caption of the same shape in the test and describe the real one in prose — the shape is what the test needs, and prose cannot be grepped back to a person.
 - **Captions never leave the machine in a support report.** The operator-facing diagnostic report (`/api/diagnostics/report`, built by `stt/diagnostics.py`) is **allowlist-only** in both directions: `LOG_TAGS` names the log tags it may quote and `CONFIG_FIELDS` the settings it may show. `logs/stt.log` is the worker's raw stdout and many tags print verbatim congregation speech, so **a new `print("[TAG] ...")` is invisible to the report until someone adds its tag deliberately** — that is the intended failure mode, the same deny-by-default rule as `stt/demo_guard.py`. Never convert either list to a denylist. The local LLM's load error is the one runtime string it carries (`LOCAL_LLM_FIELDS`, `summarise_local_llm`): it is printed once, when the first caption tries the model, so it is kept in `_local_llm_error` and shown in the report and in `/api/translation/status` (`llm_load_error`), where a read-only support helper can reach it without console access. The report is never uploaded; it downloads for the operator to read and share themselves.
