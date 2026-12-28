@@ -143,7 +143,10 @@ pythonpath = ["."]
 # Coverage is measured over the whole stt/ package, which grows as pure logic
 # is extracted out of speech_to_text.py (which cannot be imported — it has
 # import-time side effects, so coverage can't instrument it directly).
-# Nothing is omitted by choice: the IO-heavy regions (watchdog GUI/process
+# stt/server is the one omission. It is that file's code, split by subject, and it only
+# runs against the running server, so it was never measured and still is not. Logic that
+# can be tested on its own belongs in stt/ itself, where it counts.
+# Nothing else is omitted: the IO-heavy regions (watchdog GUI/process
 # management/provisioning, the ffmpeg capture loop, SMB/mount code) stay in
 # the denominator, so the package total understates the logic layer. The 85%
 # target applies per logic module (text_utils, formatting, segments,
@@ -151,6 +154,7 @@ pythonpath = ["."]
 # Run: pytest --cov
 [tool.coverage.run]
 source = ["stt"]
+omit = ["stt/server/*"]
 
 [tool.coverage.report]
 skip_covered = false
