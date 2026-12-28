@@ -2,7 +2,7 @@
 
 speech_to_text.py cannot be imported by a test, and its working parts in stt/server take their
 shared state from it through ``srv`` (see stt/server/__init__.py). This puts the parts back:
-``srv.x`` becomes ``x``, with the ``global`` line that assigning it needs, and each route gets
+``srv.x`` becomes ``x`` (and so do the live loop's ``run.x`` and ``worker.x``), with the ``global`` line that assigning it needs, and each route gets
 its decorator again. So a test can extract a function, or look for a line, wherever it lives.
 """
 import ast
@@ -61,7 +61,8 @@ def part_source(path):
         if number in before:
             out.append(before[number])
         out.append(line)
-    return re.sub(r"\bsrv\.(?=[A-Za-z_])", "", "\n".join(out).replace("vars(srv)", "globals()"))
+    shared = r"\b(?:srv|run|worker)\.(?=[A-Za-z_])" if path.name.startswith("live_") else r"\bsrv\.(?=[A-Za-z_])"
+    return re.sub(shared, "", "\n".join(out).replace("vars(srv)", "globals()"))
 
 
 @functools.lru_cache(maxsize=None)
