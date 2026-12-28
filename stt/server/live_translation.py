@@ -697,6 +697,7 @@ def emit_translated_entries():
             # Always send in-progress text; is_translated tells the frontend whether
             # it's in the target language (so it can suppress source-language flash).
             in_progress_translation = None
+            live_spoken = srv._ts_get("live_spoken_ms", 0)  # before the text, which may have grown since
             in_progress = srv._ts_get("live_text", "")
             # Suppress on the SOURCE text — a source-language hallucination that
             # gets translated first would otherwise slip past a check on the
@@ -741,7 +742,12 @@ def emit_translated_entries():
                       f"interval_ms={update_interval * 1000:.0f}", flush=True)
 
             # Emit translation update
+            translated_live = in_progress_translation is not None and in_progress_translation["is_translated"]
+            latency_mark = srv._screen_times.sent(
+                srv._ts_get("db_name"), "translation", [s["id"] for s in translated_segments if not s["denied"]],
+                live_spoken if translated_live and in_progress.strip() else 0, time.time())
             srv.socketio.emit("translation_update", {
+                "latency_mark": latency_mark,
                 "segments": translated_segments,
                 "in_progress": in_progress_translation,
                 "target_language": target_lang,
@@ -754,8 +760,6 @@ def emit_translated_entries():
                 "session_id": srv._ts_get("session_id"),
                 "display_epoch": srv._current_display_epoch(),  # bumps on Clear all screens
             })
-
-            srv._screen_times.sent(srv._ts_get("db_name"), [s["id"] for s in translated_segments if not s["denied"]], time.time())
 
             # Repair captions the live window can no longer reach. Done after the
             # emit so it never delays a live caption, and only while idle so it

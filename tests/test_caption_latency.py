@@ -11,7 +11,7 @@ from stt import latency_routes
 def session(path, rows=()):
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE transcriptions (id INTEGER PRIMARY KEY, text TEXT, is_final INTEGER DEFAULT 1, "
-                 "denied INTEGER, translation_ts_ms INTEGER, mt_model TEXT)")
+                 "denied INTEGER, translation_ts_ms INTEGER, mt_model TEXT, start_time REAL, end_time REAL, words_json TEXT)")
     conn.execute("INSERT INTO transcriptions (text) VALUES (' ')")
     conn.executemany("INSERT INTO transcriptions (text, is_final, denied) VALUES (?, ?, ?)", rows)
     conn.commit()
@@ -59,7 +59,7 @@ def test_only_the_newest_shown_caption_is_timed(tmp_path):
     conn.executemany("INSERT INTO transcriptions (text, is_final, denied) VALUES (?, ?, ?)",
                      [("one", 1, 0), ("two", 1, 0), ("live", 0, 0)])
     assert spoken.note(conn, "a", 4.0, 101.5)
-    assert times(conn) == [(3, 99000, 101500, None, None)]
+    assert times(conn) == [(3, 99000, 101500)]
     assert not spoken.note(conn, "a", 4.0, 102.0)   # nothing new
     for text, denied, end in (("music", 1, 4.5), ("held", 0, None)):
         conn.execute("INSERT INTO transcriptions (text, denied) VALUES (?, ?)", (text, denied))
@@ -77,93 +77,156 @@ def test_a_new_session_file_starts_again(tmp_path):
     b.close()
 
 
+def caption(row_id=1, spoken=10_000, text_at=10_500, translated=None, words=None, length=4.0, text="a b c d"):
+    return (row_id, spoken, text_at, translated, words, 0.0, length, text)
+
+
+def test_words_are_placed_by_the_models_own_times():
+    assert cl.word_times(10_000, '[{"e_ms": 500}, {"e_ms": 1200}, {"e_ms": 3000}]', 0, 9, "x") == [7500, 8200, 10_000]
+    for none in (None, "", "[]", "{", '[{"w": "a"}]'):   # else evenly over the caption
+        assert cl.word_times(10_000, none, 0.0, 4.0, "a b c d") == [7000, 8000, 9000, 10_000]
+    assert cl.word_times(10_000, None, 0, 4, "") == []
+
+
+def test_a_word_waits_for_the_first_text_that_reaches_it():
+    reached = cl.Reached([(5000, 6000), (3000, 3500), (3000, 9000), (9000, 9400)])
+    assert [reached.wait(w) for w in (2000, 3000, 4000, 9000)] == [1.5, 0.5, 2.0, 0.4]
+    assert reached.wait(9500) is None and cl.Reached([(1000, 900_000)]).wait(1000) is None
+    assert cl.Reached([(5000, 4000)]).wait(5000) == 0.0   # the clocks disagree by a little
+
+
+def test_a_translation_after_the_sentence_makes_its_first_word_wait_longest():
+    # Said at 7, 8, 9 and 10 s. Live text follows each by half a second; the translation comes at 11.
+    live = [("text", None, w, w + 500, None) for w in (7000, 8000, 9000, 10_000)]
+    got = cl.measure([caption(translated=10_900)], [*live, ("translation", 1, None, 11_000, None)])
+    point = got["points"][0]
+    assert (point["text"], point["text_most"], point["translation"], point["translation_most"]) == (0.5, 0.5, 2.5, 4.0)
+    assert (point["to_text"], point["to_translation"]) == (0.5, 0.4)
+    assert got["translation"] == {"median": 2.5, "p90": 4.0, "on_screen": False}
+
+
+def test_live_translation_shortens_the_wait():
+    finished = ("translation", 1, None, 11_000, None)
+    got = cl.measure([caption()], [("translation", None, 8000, 8600, None), finished])
+    assert got["points"][0]["translation"] == pytest.approx((1.6 + 0.6 + 2 + 1) / 4)
+
+
+def test_sent_and_drawn_are_not_mixed():
+    captions = [caption(1), caption(2, 20_000, 20_500), caption(3, 30_000, 30_500)]
+    screen = [("text", 1, None, 10_600, 10_700), ("text", 2, None, 20_600, 20_800), ("text", 3, None, 30_600, None),
+              ("text", None, 27_000, 27_100, None)]
+    got = cl.measure(captions, screen)
+    assert got["text"]["on_screen"] and got["captions"] == 2   # the third is not drawn yet
+    assert got["points"][1]["text"] == pytest.approx(0.8 + 1.5) and got["translation"] is None
+    got = cl.measure(captions, [(*s[:4], None) for s in screen])
+    assert not got["text"]["on_screen"] and got["captions"] == 3
+
+
+def test_nothing_sent_gives_nothing():
+    assert cl.measure([caption()], []) is None and cl.measure([], []) is None
+
+
 @pytest.fixture
 def timed(tmp_path):
     path = str(tmp_path / "2026-01-04_100000.db")
-    conn = session(path, [("one", 1, 0), ("two", 1, 0)])
+    conn = session(path, [("one two", 1, 0), ("three", 1, 0)])
     cl.ensure_table(conn)
     conn.executemany("INSERT INTO caption_times (row_id, spoken_ms, text_ms) VALUES (?, ?, ?)",
                      [(2, 100_000, 101_000), (3, 200_000, 201_000)])
-    conn.execute("UPDATE transcriptions SET translation_ts_ms = 102000, mt_model = 'gemma' WHERE id = 2")
+    conn.execute("UPDATE transcriptions SET translation_ts_ms = 102000, mt_model = 'gemma', start_time = 0, end_time = 4 "
+                 "WHERE id = 2")
     conn.commit()
     yield path, conn
     conn.close()
 
 
+def on_screen(conn):
+    return conn.execute("SELECT kind, row_id, spoken_ms, sent_ms, shown_ms FROM screen_times ORDER BY id").fetchall()
+
+
 def test_sent_and_shown_are_kept_once(timed):
     path, conn = timed
     screens = cl.ScreenTimes(write_every=60)
-    screens.sent(path, [2], 102.5)
-    screens.sent(path, [2, 3], 103.0)
-    screens.shown(path, [2, 99, "3", True, None], 104.0)
-    screens.shown(path, [2], 109.0)
-    screens.shown(path, "2", 109.0)
-    screens.shown("other", [3], 104.0)
-    screens.shown(path, [3], 103.0 + cl.MAX_SECONDS + 1)   # far too late to be live
+    assert screens.sent(path, "translation", [2], 0, 102.5) == 0
+    assert screens.sent(path, "translation", [2, 3], None, 103.0) == 0
+    screens.shown(path, "translation", [2, 99, "3", True, None], None, 104.0)
     screens.write()
-    assert times(conn) == [(2, 100000, 101000, 102500, 104000), (3, 200000, 201000, 103000, None)]
+    screens.shown(path, "translation", [2], 1, 109.0)
+    screens.shown(path, "translation", "2", "1", 109.0)
+    screens.shown(path, "text", [3], None, 104.0)          # another page's text
+    screens.shown(path, ["translation"], [3], None, 104.0)
+    screens.shown("other", "translation", [3], None, 104.0)
+    screens.shown(path, "translation", [3], None, 103.0 + cl.MAX_SECONDS + 1)   # far too late to be live
+    screens.write()
+    assert on_screen(conn) == [("translation", 2, None, 102_500, 104_000), ("translation", 3, None, 103_000, None)]
+
+
+def test_live_text_counts_only_when_it_reaches_further(timed):
+    path, conn = timed
+    screens = cl.ScreenTimes(write_every=60)
+    marks = [screens.sent(path, "text", [], ms, 100.0 + i) for i, ms in enumerate((99_000, 99_000, 98_000, 99_500))]
+    assert marks == [1, 0, 0, 2]
+    assert screens.sent(path, "translation", [], 99_000, 104.0) == 3   # the translation is behind
+    screens.shown(path, "text", None, 2, 103.2)
+    screens.shown(path, "text", None, 3, 104.2)
+    screens.write()
+    assert on_screen(conn) == [("text", None, 99_000, 100_000, None), ("text", None, 99_500, 103_000, 103_200),
+                               ("translation", None, 99_000, 104_000, None)]
+
+
+def test_what_was_never_drawn_is_forgotten(timed):
+    path, _conn = timed
+    screens = cl.ScreenTimes(write_every=60)
+    for i in range(300):
+        screens.sent(path, "text", [i], i + 1, float(i))
+    assert len(screens._sent) <= 2 * (cl.MAX_SECONDS + 1)
 
 
 def test_a_new_session_forgets_the_old_ids(timed):
     path, _conn = timed
     screens = cl.ScreenTimes(write_every=60)
-    screens.sent("before", [2], 1.0)
-    screens.sent(None, [3], 1.0)
-    screens.sent(path, [2], 102.5)
-    assert screens._sent == {2: 102.5}
+    screens.sent("before", "text", [2], 5000, 1.0)
+    screens.sent(None, "text", [3], 6000, 1.0)
+    assert screens.sent(path, "text", [2], 4000, 102.5) == 1
 
 
 def test_they_are_written_without_being_asked(timed):
     path, conn = timed
     screens = cl.ScreenTimes(write_every=0.01)
-    screens.sent(path, [2], 102.5)
-    thread = screens._thread
-    assert thread is not None
-    thread.join(10)
-    assert times(conn)[0][3] == 102500
-    screens.sent(path, [3], 103.0)   # and again after it has rested
-    screens._thread.join(10)
-    assert times(conn)[1][3] == 103000
+    for row in (2, 3):   # and again after it has rested
+        screens.sent(path, "text", [row], 0, 102.5)
+        thread = screens._thread
+        assert thread is not None
+        thread.join(10)
+        assert on_screen(conn)[-1][1] == row
 
 
 def test_a_database_that_is_gone_is_no_trouble(tmp_path):
     screens = cl.ScreenTimes(write_every=60)
-    screens.sent(str(tmp_path / "gone.db"), [1], 1.0)
+    screens.sent(str(tmp_path / "gone.db"), "text", [1], 0, 1.0)
     screens.write()
     assert not (tmp_path / "gone.db").exists() and cl.read(str(tmp_path / "gone.db")) is None
 
 
-def test_the_figures_add_up_step_by_step():
-    row = (0, 1000, 3000, 3200, 3500)
-    assert cl.summarise([row] * 10) == {
-        "captions": 10, "on_screen": True, "median": 3.5, "p90": 3.5,
-        "to_text": 1.0, "to_translation": 2.0, "to_sent": 0.2, "to_screen": 0.3}
-
-
-def test_without_a_page_it_ends_at_sending():
-    got = cl.summarise([(0, 1000, None, 1200, None)] * 3 + [(0, 1000, None, 1200, 1300)])
-    assert (got["on_screen"], got["median"], got["to_translation"], got["to_screen"]) == (False, 1.2, None, None)
-
-
-def test_a_repaired_caption_is_not_live_and_nothing_gives_nothing():
-    assert cl.summarise([]) is None and cl.summarise([(0, 1000, None, 999_000, None)]) is None
+def send(conn, *rows):
+    conn.executemany("INSERT INTO screen_times (kind, row_id, spoken_ms, sent_ms) VALUES (?, ?, ?, ?)", rows)
+    conn.commit()
 
 
 def test_reading_a_session(timed):
     path, conn = timed
     assert cl.read(path) is None
-    conn.execute("UPDATE caption_times SET sent_ms = 102100 WHERE row_id = 2")
-    conn.commit()
-    got = cl.read(path, 30)
-    assert (got["captions"], got["median"], got["translation_model"]) == (1, 2.1, "gemma")
+    send(conn, ("translation", 2, None, 102_000), ("translation", 3, None, 201_500))
+    got = cl.read(path)
+    assert (got["captions"], got["points"][0]["translation"], got["translation_model"]) == (2, 3.0, "gemma")
+    assert [p["at"] for p in cl.read(path, 1)["points"]] == [200_000]
 
 
 @pytest.fixture
 def server(tmp_path, timed):
     flask = pytest.importorskip("flask")
     path, conn = timed
-    conn.execute("UPDATE caption_times SET sent_ms = 102100 WHERE row_id = 2")
-    conn.commit()
+    send(conn, ("translation", 2, None, 102_000))
     session(tmp_path / "2026-01-05_100000.db").close()   # from before captions were timed
     box = SimpleNamespace(config={}, allowed=True, saved=0, state={"db_name": path, "running": True})
 
@@ -180,7 +243,7 @@ def server(tmp_path, timed):
 
 def test_the_page_gets_the_running_session_and_the_earlier_ones(server):
     now = server.http.get("/api/latency").json
-    assert now["running"] and now["latency"]["median"] == 2.1 and now["warn_seconds"] == cl.DEFAULT_WARN_SECONDS
+    assert now["running"] and now["latency"]["translation"]["median"] == 3.0 and now["warn_seconds"] == cl.DEFAULT_WARN_SECONDS
     assert [s["session"] for s in server.http.get("/api/latency/sessions").json["sessions"]] == ["2026-01-04_100000"]
     server.state = {}
     assert server.http.get("/api/latency").json["latency"] is None
@@ -200,21 +263,3 @@ def test_only_the_operator_may_look(server):
     assert server.http.get("/api/latency").status_code == 403
     assert server.http.get("/api/latency/sessions").status_code == 403
     assert server.http.post("/api/latency/limit", json={"warn_seconds": 5}).status_code == 403
-
-
-def test_a_bar_is_made_of_steps_that_add_up():
-    rows = [(0, 1000, 3000, 3200, 3500), (0, 1000, 900, 1200, None), (0, 1000, None, None, None), (0, 1000, None, 999_000, None)]
-    first, second = cl.points(rows)
-    assert first == {"at": 0, "total": 3.5, "to_text": 1.0, "to_translation": 2.0, "to_sent": 0.2, "to_screen": 0.3}
-    # A translation stamped before the text cannot be shown as a step.
-    assert second == {"at": 0, "total": 1.2, "to_text": 1.0, "to_translation": None, "to_sent": 0.2, "to_screen": None}
-
-
-def test_the_graph_runs_from_oldest_to_newest(timed, server):
-    path, conn = timed
-    conn.execute("UPDATE caption_times SET sent_ms = 201500 WHERE row_id = 3")
-    conn.commit()
-    assert [b["at"] for b in cl.read_points(path)] == [100_000, 200_000]
-    assert [b["at"] for b in cl.read_points(path, 1)] == [200_000]
-    assert len(server.http.get("/api/latency").json["captions"]) == 2
-    assert cl.read_points("/nowhere.db") == []

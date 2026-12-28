@@ -1,4 +1,4 @@
-       // Tells the server when a caption is completely on this screen, for the latency
+       // Tells the server when a caption, or live text, is completely on this screen, for the latency
        // figures on the Health page (stt/caption_latency.py). Only that it is: the server
        // takes the time. What was there before this page opened is never reported.
        let _drawnSession;
@@ -20,6 +20,12 @@
            _drawnKnown.add(id);
            if (!document.hidden) _drawnWaiting.push({ id: id, length: length, since: Date.now() });
          });
+         // Live text is drawn at once, unless this page hides it.
+         const live = isTranslation ? lastTranslatedInProgressText : lastInProgressText;
+         const hidden = isTranslation ? window.displayConfig?.hideTranslateInProgress : window.displayConfig?.hideInProgress;
+         if (data.latency_mark && live && !hidden && !document.hidden) {
+           requestAnimationFrame(() => socket.emit('caption_shown', { mark: data.latency_mark, translated: isTranslation }));
+         }
          if (_drawnWaiting.length && !_drawnTimer) _checkDrawnCaptions(socket, isTranslation);
        }
 

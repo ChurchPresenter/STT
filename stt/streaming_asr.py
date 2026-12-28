@@ -145,6 +145,7 @@ class StreamingLiveTranscriber:
         self.early_release_passes = 0
         self.timestamp_offset = 0.0
         self.last_spoken_end: Optional[float] = None
+        self.live_spoken_end: Optional[float] = None  # the same for the text still being spoken
         self._last_seg_confidence: Dict[str, Any] = {}
         self._samples = 0
         self._incoming: List[StreamWord] = []
@@ -179,6 +180,7 @@ class StreamingLiveTranscriber:
         if done:
             self.last_spoken_end = done[-1]["end"]
         current = self._assembler.current
+        self.live_spoken_end = current[-1].end if current else None
         if current:
             self.timestamp_offset = current[0].start
         elif done:

@@ -721,6 +721,19 @@ def note_spoken_time(worker, run):
         print(f"[LATENCY] could not time a caption: {type(e).__name__}: {e}", flush=True)
 
 
+def _live_spoken_ms(worker, run, words_shown):
+    """When the last word of the live text was said (stt/caption_latency.py), 0 when not known."""
+    transcriber = run.live_transcriber
+    if worker.engine is not None:
+        end = transcriber.live_spoken_end
+    else:
+        words = transcriber._last_seg_confidence.get('words') or []
+        end = words[min(words_shown, len(words)) - 1].get('end') if words and words_shown else None
+        end = transcriber.live_words_from + end if end is not None else None
+    said = run.spoken_times.clock.when(end) if end is not None else None
+    return int(said * 1000) if said is not None else 0
+
+
 def show_live_preview(worker, run):
     """Show the words still being spoken."""
     # Update live preview with current incomplete text only
@@ -761,6 +774,7 @@ def show_live_preview(worker, run):
             _live_update["live_word_confidences"] = (
                 _conf_words[_repeated_words:_stable_word_count] if _stabilize
                 else _conf_words[_repeated_words:])
+        _live_update["live_spoken_ms"] = _live_spoken_ms(worker, run, _stable_word_count)
         srv.transcription_state.update(_live_update)
 
         # Throttled partial snapshot (is_final=0): the row's own
