@@ -158,7 +158,8 @@ on a Mac, else CPU, and never a source build.
 
 **Latency is measured per spoken word, on the server's clock only.** `stt/caption_latency.py` asks,
 for every word, when text reaching that far was first on a screen: once for the transcription, once
-for the translation, live text and finished captions alike. Timing only a caption's last word hid
+for the translation, live text and finished captions alike, and again until the finished caption was
+there. Times drawn by a page and times sent are never mixed: a caption no page drew is left out. Timing only a caption's last word hid
 that the first one waits for the whole sentence. Sound is stamped as it enters the queue, not when
 the loop gets to it, and a recogniser must set `last_spoken_end` when it finishes a segment (None
 when it cannot know) and say where its live text ends. The row's own `end_time` is not good enough:

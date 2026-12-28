@@ -2,7 +2,8 @@
 
 Measured twice, for every word: until its transcription is on screen, and until a translation
 that covers it is. A listener waits for the word, not for the caption: with a translation that
-starts when the sentence is over, the first word waits for the whole sentence too.
+starts when the sentence is over, the first word waits for the whole sentence too. Each of the two
+is also taken until the finished caption is there.
 
 All times are the server's own:
 
@@ -266,37 +267,57 @@ def _tenth(values: Sequence[float]) -> float:
     return round(ordered[min(len(ordered) - 1, int(len(ordered) * 0.9))], 2)
 
 
+def finished_waits(words: Sequence[int], sent: int, there: int) -> Optional[List[float]]:
+    """Seconds until each word stood on the screen in its finished caption, which was complete at
+    ``there``. A page can reveal a caption word by word: its first words are there well before."""
+    if (there - max(words, default=there)) / 1000 > MAX_SECONDS:
+        return None  # repaired later, not shown live
+    return [max(0.0, (sent + (there - sent) * (i + 1) / len(words) - w) / 1000) for i, w in enumerate(words)]
+
+
 def measure(captions: Sequence[Tuple[Any, ...]], screen: Sequence[Tuple[Any, ...]]) -> Optional[Dict[str, Any]]:
     """The figures and the graph's points.
 
     ``captions``: (row id, spoken, text saved, translated, words_json, start, end, text), oldest
     first. ``screen``: (kind, row id or None, spoken or None, sent, shown or None).
 
-    For each kind, over every word: the usual wait and the slowest tenth. When a page was open
-    a wait ends when it was drawn, else when it was sent: ``on_screen`` says which, and the two
-    are never mixed.
+    Each kind has two waits for every word: until it is first there, live text included, and
+    until its finished caption is (``finished``, ``<kind>_done``). They end when a page has drawn
+    it. A caption no page drew has no point then: nobody was looking, and the time it was sent
+    is another measure, which made the figure jump. Only when no page drew any of them are they
+    all taken to when they were sent, and ``on_screen`` is False.
+
+    ``live`` says whether live text counted, ``live_hidden`` that it was sent but no page showed it.
     """
-    said = {c[0]: c[1] for c in captions}
     points = [{"at": c[1], "to_text": round((c[2] - c[1]) / 1000, 2),
                "to_translation": round((c[3] - c[2]) / 1000, 2) if c[3] is not None and c[3] >= c[2] else None}
               for c in captions]
     result: Dict[str, Any] = {}
     for kind in KINDS:
-        finished = [s for s in screen if s[0] == kind and s[1] in said]
-        drawn = sum(s[4] is not None for s in finished)
-        on_screen = bool(drawn) and drawn * 2 >= len(finished)
-        end = 4 if on_screen else 3
-        reached = Reached((said[s[1]] if s[1] is not None else s[2], s[end]) for s in screen
-                          if s[0] == kind and s[end] is not None and (s[1] is None or s[1] in said))
-        every: List[float] = []
+        rows = {s[1]: (s[3], s[4]) for s in screen if s[0] == kind and s[1] is not None}
+        lives = [s for s in screen if s[0] == kind and s[1] is None]
+        on_screen = any(rows.get(c[0], (0, None))[1] is not None for c in captions)
+        shown_live = [(s[2], s[4] if on_screen else s[3]) for s in lives if s[4] is not None or not on_screen]
+        reached = Reached(shown_live)
+        first: List[float] = []
+        done: List[float] = []
         for caption, point in zip(captions, points):
-            waits = [reached.wait(w) for w in word_times(caption[1], *caption[4:8])]
-            known = [w for w in waits if w is not None]
-            whole = bool(known) and len(known) == len(waits)
-            point[kind] = round(sum(known) / len(known), 2) if whole else None
-            point[f"{kind}_most"] = round(max(known), 2) if whole else None
-            every += known if whole else []
-        result[kind] = {"median": _middle(every), "p90": _tenth(every), "on_screen": on_screen} if every else None
+            point[kind] = point[f"{kind}_most"] = point[f"{kind}_done"] = None
+            sent, shown = rows.get(caption[0], (None, None))
+            there = shown if on_screen else sent
+            words = word_times(caption[1], *caption[4:8])
+            finished = finished_waits(words, sent, there) if there is not None and words else None
+            if not finished:
+                continue
+            waits = [f if w is None else min(w, f) for w, f in zip(map(reached.wait, words), finished)]
+            point[kind] = round(sum(waits) / len(waits), 2)
+            point[f"{kind}_most"] = round(max(waits), 2)
+            point[f"{kind}_done"] = round(sum(finished) / len(finished), 2)
+            first += waits
+            done += finished
+        result[kind] = {"median": _middle(first), "p90": _tenth(first), "on_screen": on_screen,
+                        "finished": {"median": _middle(done), "p90": _tenth(done)},
+                        "live": bool(shown_live), "live_hidden": bool(lives) and not shown_live} if first else None
     points = [p for p in points if any(p[kind] is not None for kind in KINDS)]
     if not points:
         return None
