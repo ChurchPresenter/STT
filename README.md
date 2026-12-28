@@ -2,31 +2,36 @@
 
 **Website:** [stt.churchpresenter.org](https://stt.churchpresenter.org)
 
-Real-time speech transcription platform with a modern web interface, powered by [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper). Designed for continuous transcription scenarios like church services, lectures, and meetings.
+Real-time speech transcription platform with a modern web interface, powered by [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) or, on an NVIDIA card, by a streaming speech model. Designed for continuous transcription scenarios like church services, lectures, and meetings.
 
 ## Features
 
 ### Transcription
-- **Real-time transcription** - Live microphone capture with sub-second latency via WebSocket (FFmpeg-based capture)
+- **Real-time transcription** - Live microphone capture (FFmpeg), with captions sent to every open page over WebSocket
 - **File transcription** - Upload and transcribe audio/video files in batch
 - **Selectable engines** - Faster-Whisper (CTranslate2), OpenAI Whisper, and HuggingFace models (distil-whisper, wav2vec2)
+- **Streaming speech models** - GigaAM v4 (Russian and English) and Nemotron 3.5 (26 languages) show words about a second after they are spoken. Downloaded, chosen and removed in the Model Manager; they need an NVIDIA card and Python 3.10 or newer
 - **Voice Activity Detection** - Silero VAD filters silence and noise before transcription
 - **Speech/music/quiet detection** - PANNs-based three-way classification; detected music can be transcribed but auto-hidden, restorable from corrections
 - **Microphone calibration** - Guided wizard measures ambient noise and suggests threshold settings
-- **Accuracy tuning** - Loudness normalization, sentence-completion buffering, context prompting, and per-mode Whisper decoding parameters
+- **Accuracy tuning** - Loudness normalization, sentence-completion buffering, and per-mode Whisper decoding parameters
 - **Hallucination filter** - Removes Whisper phantom phrases ("thanks for watching", etc.)
-- **Device auto-recovery** - Re-finds the microphone by card name after reboots or device-index changes
+- **Device auto-recovery** - Re-finds the microphone by card name after reboots or device-index changes. One unplugged during a session is looked for for a minute, with a warning on the page, and the session carries on when it is back
 
 ### Translation & speech
 - **Translation** - Real-time translation to 200+ languages using Facebook NLLB-200 or Google MADLAD-400, selectable per install
-- **CTranslate2 int8 backend** - Optional quantised inference for either translation engine, converted locally on first use (MADLAD-3B in ~3 GB). CUDA and CPU; no Apple Metal, so Apple Silicon runs CPU int8
+- **AI model (LLM) translation** - Translate with a local GGUF model such as Gemma, or any OpenAI-compatible server. A local one is downloaded in the Model Manager and runs in a process of its own, so there is nothing else to install or start
+- **Translation while speaking** - Optionally translates the sentence still being spoken, at the price of text that changes as it grows
+- **Only the model you chose** - No other model ever stands in. A caption the chosen translator cannot translate is shown in its own language, and a speech model that cannot run says why
+- **CTranslate2 int8 backend** - Optional quantised inference for NLLB and MADLAD, converted locally on first use (MADLAD-3B in ~3 GB). CUDA and CPU; no Apple Metal, so Apple Silicon runs CPU int8
 - **Remote translation offload** - Pair with another STT machine and offload translation to it, with reachability checks
 - **Custom dictionary & glossary** - Domain-specific term corrections, forced translations, synced to the paired remote machine
-- **Text-to-Speech** - Edge-TTS (cloud) and Piper-TTS (local) with auto voice switching per language and speed control
+- **Text-to-Speech** - Edge-TTS (cloud), Piper-TTS and Supertonic (both local), with auto voice switching per language and speed control
 
 ### Display & output
 - **Display profiles** - Named, recallable output layouts built in `/url-builder` and served at `/profile/<name>`
 - **Layout modes** - Translated-only, side-by-side, or stacked, with drip-feed word-by-word reveal
+- **Clear the screens** - Empties every caption display during a service without splitting or changing the recording
 - **Browser audio streaming** - Remote viewers can listen to the live room microphone and TTS audio in their browser
 
 ### Review & content control
@@ -43,9 +48,11 @@ Real-time speech transcription platform with a modern web interface, powered by 
 - **Remote file delivery** - Automatic backup to SMB/NAS shares
 
 ### Operations
-- **Model manager** - Browse, search, and download Whisper, NLLB, MADLAD, VAD, and PANNs models from Hugging Face, or upload local models
+- **Model manager** - Browse, search, and download Whisper, streaming speech, LLM, NLLB, MADLAD, VAD, and PANNs models from Hugging Face, or upload local models
 - **Unattended start** - `audio.autostart` begins live transcription at server launch with no UI interaction; combined with the watchdog, transcription resumes by itself after a crash or update
-- **Security** - IP whitelist (CIDR), password authentication, session timeouts
+- **Security** - IP whitelist (CIDR), password authentication, session timeouts. A new install opens its settings only on the computer itself; other devices log in, and the first login has to replace the default password
+- **Remote support** - Let a helper in for a limited time with a one-time code you have to accept, read-only or full, instead of handing out the password
+- **Latency graph** - The Health page shows how long words take from being spoken to being on screen, for the transcription and the translation
 - **Hardware acceleration** - NVIDIA CUDA with automatic detection. Apple Silicon MPS is used for translation and the OpenAI Whisper backend; the default faster-whisper backend has no Metal path and runs CPU int8 (see System Requirements)
 - **Crash recovery & auto-update** - Watchdog process manager restarts STT on crashes; idle-gated updates with stable/beta channels
 - **Server tools** - Uptime/version display, disk-space monitor, timezone settings, runtime language switching
@@ -147,11 +154,13 @@ Run once at startup via Task Scheduler:
 | `/server-settings` | Network, database, backup configuration |
 | `/model-manager` | Download and manage AI models |
 | `/file-manager` | File browser and SMB/NAS settings |
+| `/health` | Latency graph, pipeline, model and system status |
+| `/logs` | Access log |
 | `/profile/<name>` | Named display profile output layout |
 
 ## Documentation
 
-- [PIPELINE.md](PIPELINE.md) — how audio becomes a caption: the four processes, every stage and the number that governs it, and what happens when translation declines.
+- [PIPELINE.md](PIPELINE.md) — how audio becomes a caption: the processes, every stage and the number that governs it, and what happens when a translation is declined.
 - [INSTALL.md](INSTALL.md) — detailed installation instructions, system requirements, and troubleshooting.
 - [DESIGN.md](DESIGN.md) — colours, typography and component rules for the control UI.
 - [docs/control-endpoints.md](docs/control-endpoints.md) — driving STT from a Stream Deck, Bitfocus Companion or ChurchPresenter: marking a phase from a button, reading the current one, and the token a control link carries.
@@ -175,9 +184,10 @@ Actual requirements depend on which models you configure. A few representative s
 |-------|---------------|-------------|-------------|--------------------|
 | Light, CPU-only | `tiny` / `base` (faster-whisper) | off / remote | ~5 GB RAM | any modern 8 GB PC |
 | Balanced, CPU-only | `small` (faster-whisper) | off / remote | ~5.5 GB RAM | 8 GB PC |
-| Default install, CPU-only | `small` (openai-whisper) | NLLB-600M local | ~9.5 GB RAM | 12 GB PC |
+| OpenAI Whisper, CPU-only | `small` (openai-whisper) | NLLB-600M local | ~9.5 GB RAM | 12 GB PC |
 | Accurate, NVIDIA GPU | `large-v3` (faster-whisper) | off / remote | ~4.5 GB VRAM + ~5 GB RAM | 6 GB GPU (RTX 2060 / 3050) |
 | Full stack, NVIDIA GPU | `large-v3` (faster-whisper) | NLLB-1.3B on GPU | ~8 GB VRAM + ~6 GB RAM | 10-12 GB GPU (RTX 3060 12GB+) |
+| Streaming, NVIDIA GPU | GigaAM v4 | Gemma 12B (GGUF) on GPU | ~10 GB VRAM | 10-12 GB GPU |
 | Apple Silicon | `small` (CPU int8) | NLLB-600M on MPS | ~10 GB unified memory | M1 or later with 16 GB |
 | MADLAD, CTranslate2 int8 | `small` (faster-whisper) | MADLAD-3B int8 | ~3 GB for translation + ~5.5 GB RAM | 16 GB PC or Mac (CPU int8 on Apple Silicon) |
 
@@ -243,9 +253,9 @@ Two failure modes to know before enabling it on a machine you won't be watching:
 ## Tech Stack
 
 - **Backend:** Python 3.9+ with Flask and Flask-SocketIO
-- **Speech Recognition:** Faster-Whisper (CTranslate2)
-- **Translation:** Facebook NLLB-200 or Google MADLAD-400 via Hugging Face Transformers, with an optional CTranslate2 (int8) backend
-- **TTS:** Edge-TTS and Piper-TTS
+- **Speech Recognition:** Faster-Whisper (CTranslate2), or GigaAM v4 / Nemotron 3.5
+- **Translation:** Facebook NLLB-200 or Google MADLAD-400 via Hugging Face Transformers, with an optional CTranslate2 (int8) backend, or an LLM through llama.cpp or an OpenAI-compatible server
+- **TTS:** Edge-TTS, Piper-TTS and Supertonic
 - **Audio:** FFmpeg for capture and processing, Silero VAD
 - **ML:** PyTorch with CUDA 12.8 support
 - **Frontend:** Bootstrap, jQuery, Socket.IO

@@ -4,12 +4,15 @@ How one second of audio becomes a caption on screen. Every number here is the sh
 from `config/config.default.json`.
 
 > **Dashed nodes are off unless you turn them on.** Each names the setting that enables it, so a
-> box can be checked against your own config without leaving the diagram. On a stock install the
-> solid path is the whole system: microphone → Whisper → SQLite → browser, translated locally by
-> the NMT model. No second machine, no LLM, no speech output, no file move.
+> box can be checked against your own config without leaving the diagram. A new install has no
+> model and translation off. Once a Whisper model is chosen the solid path is the whole system:
+> microphone → Whisper → SQLite → browser, and with translation on, the NMT model on the same
+> machine. No second machine, no LLM, no speech output, no file move.
 
-- [Four processes, not one](#four-processes-not-one)
+- [Several processes, not one](#several-processes-not-one)
 - [Live audio to a saved row](#live-audio-to-a-saved-row)
+- [A streaming speech model instead of Whisper](#a-streaming-speech-model-instead-of-whisper)
+- [When the microphone is unplugged](#when-the-microphone-is-unplugged)
 - [Three ways a row gets written](#three-ways-a-row-gets-written)
 - [Why a row was hidden](#why-a-row-was-hidden)
 - [Calibration — the other thing that stops transcription](#calibration--the-other-thing-that-stops-transcription)
@@ -28,11 +31,13 @@ from `config/config.default.json`.
 
 ---
 
-## Four processes, not one
+## Several processes, not one
 
 The most misleading thing about reading the source top to bottom: capture and transcription do
 not run in the web server. They run in a separate spawned process, and the two communicate only
-through a `multiprocessing.Manager` dict and the session database.
+through a `multiprocessing.Manager` dict and the session database. A streaming speech model and a
+local LLM each get a process of their own on top of that, so a crash in one costs a restart and
+not the captions.
 
 ```mermaid
 flowchart TD
@@ -41,6 +46,8 @@ flowchart TD
     WK["<b>P2</b> — Transcription worker<br/>capture · VAD · PANNs · Whisper<br/><i>spawned, not forked</i>"]
     MG[/"<b>P3</b> — Manager dict<br/>26 declared keys, a few more added at runtime"/]
     DB[("Session database<br/>SQLite, WAL")]
+    SE["<b>Streaming speech model</b><br/><i>model.engine — default whisper</i>"]
+    LP["<b>Local LLM</b><br/><i>translation_method: llm, provider: local</i>"]
 
     WD -->|spawns / restarts| WEB
     WEB -.->|control_queue: start / stop<br/>config_queue: hot reload| WK
@@ -48,9 +55,11 @@ flowchart TD
     DB -->|read back, cached 1 s| WEB
     WK --> MG
     MG --> WEB
+    WK <-->|audio in, words out| SE
+    WEB <-->|caption in, translation out| LP
 
     classDef optin stroke-dasharray:5 4;
-    class WD optin;
+    class WD,SE,LP optin;
 ```
 
 **The watchdog is a deployment choice, not a requirement.** `start_server.sh` launches the
@@ -65,7 +74,7 @@ shared objects are passed as pickled arguments instead of inherited.
 
 ## Live audio to a saved row
 
-All inside the worker process. Dotted arrows are influences rather than data hand-offs.
+All inside the worker process, with Whisper doing the recognising. Dotted arrows are influences rather than data hand-offs.
 
 ```mermaid
 flowchart TD
@@ -75,7 +84,7 @@ flowchart TD
     BUF["<b>Rolling buffer</b><br/>never drained on a timer<br/>clip 45 s → drop oldest 30 s"]
     VAD{"<b>Speech present?</b><br/>energy 100, then Silero 0.5<br/>exception → fails open"}
     HOLD["Hold the audio<br/>force finalise at 2 s silence"]
-    WSP["<b>Whisper</b> — faster-whisper CT2<br/>beam 3 · temp 0.0 forced<br/>prompt = last 5 saved rows, 200 chars"]
+    WSP["<b>Whisper</b> — faster-whisper CT2<br/>beam 3 · temp 0.0 forced<br/>no prompt from earlier captions"]
     P2["<b>Whisper pass 2</b><br/><i>whisper_translate modes only</i><br/>decodes straight to the target language"]
     FIN{"<b>Last segment stopped changing?</b><br/>7 repeats at a hardcoded 0.85<br/><i>earlier segments commit at once</i>"}
     LIVE["<b>Live line → screen</b><br/>LocalAgreement-2<br/><i>never saved as a row</i>"]
@@ -123,6 +132,39 @@ the real model, which is the answer to "why is nothing being tagged as music".
 can never clip, and only on the copy handed to Whisper — the buffer, the energy gate and
 calibration all still see raw levels. **Overlap de-duplication** runs before the sentence split,
 trimming any prefix the new text shares with the last saved row or the held fragment.
+
+---
+
+## A streaming speech model instead of Whisper
+
+`model.engine` (default `whisper`) can name GigaAM v4 or Nemotron 3.5 instead. Whisper decodes the
+same rolling audio again and again and commits a line once it stops changing. These hear the audio
+once and give each word once, about a second after it was said, so several stages above change:
+
+| Stage | Whisper | Streaming model |
+|-------|---------|-----------------|
+| Audio chunk | 1.0 s | 0.25 s; the speech and music gates still judge a full second |
+| Where it runs | inside the worker | its own process, `stt/speech_sidecar.py` |
+| A line is finished | 7 repeats, or `phrase_timeout` of silence | the sentence ends, or a long one reaches a comma or a pause (from 18 words or 10 s), at most 28 words |
+| Shortest pause that closes a line | `phrase_timeout` (2 s) | the same, but never under 2 s |
+| Overlap de-duplication, live-line stabiliser | yes | no — nothing is heard twice, so a repeat is what the speaker said |
+
+The filters, the database, delivery and translation are the same for both.
+
+**No other model stands in.** One that cannot start ends the session with the reason. One that keeps
+stopping is tried again every 30 seconds, with the reason on Live Settings. The model of a running
+session never changes with the setting; a new choice applies at the next Start.
+
+---
+
+## When the microphone is unplugged
+
+The capture thread ends when its device disappears. `stt/mic_watch.py` notices, warns on the page
+and looks for the **same** microphone by name once a second for 60 seconds. Silence is fed for the
+time in between, so the open sentence closes and later times stay right. When it is back the same
+session carries on; when it is not, the session ends with the reason. Another input is never opened
+in its place. That is stricter than *starting* a session, which still tries the system default and
+then the first hardware device when the saved microphone is missing.
 
 ---
 
@@ -227,9 +269,9 @@ backend are opt-in.
 
 ```mermaid
 flowchart TD
-    WSPM["<b>Whisper</b><br/>loaded at session start, before capture"]
-    NMT["<b>NMT</b> — NLLB / MADLAD<br/>warmed at start when translation is on"]
-    LLM["<b>LLM</b> — GGUF<br/><i>only under translation_method: llm</i>"]
+    WSPM["<b>Speech model</b><br/>loaded at session start, before capture"]
+    NMT["<b>NMT</b> — NLLB / MADLAD<br/>warmed at start when it is the chosen translator"]
+    LLM["<b>LLM</b> — GGUF, own process<br/><i>only under translation_method: llm</i>"]
     VRAM[/"<b>VRAM</b>"/]
 
     WSPM --> VRAM
@@ -240,11 +282,15 @@ flowchart TD
     class LLM optin;
 ```
 
-**With `translation_method: llm` the NMT fallback is deliberately not preloaded.** Measured on a
-10 GB CUDA card: Whisper took 4202 MiB and NMT 3558 MiB, leaving 1976 MiB — the LLM never fit,
-so every caption fell back to NMT forever. Those figures are CUDA-specific; under MPS the models
-share system memory and the arithmetic is different, and on CPU nothing contends at all. The LLM's warm-up call carries its own long timeout for
-the same reason: if it times out, NMT loads instead and takes the memory the LLM needed.
+**Only one translator is ever loaded.** NMT and the LLM never share the card, because with
+`translation_method: llm` no NMT model is loaded at all. Measured on a 10 GB CUDA card, Whisper took
+4202 MiB and NMT 3558 MiB, which left too little for a 12B LLM. The streaming models are smaller:
+about 2 GB for GigaAM v4 and 4.5 GB for Nemotron 3.5. Under MPS the models share system memory and
+the arithmetic is different, and on CPU nothing contends at all.
+
+**A local LLM is refused before it loads** when the card has too little free memory, and the reason
+is on the status page. If its process stops, it is started again with the same model: at once if it
+had run for a minute, otherwise 30 seconds later.
 
 Unloading is triggered by a session stop, an explicit unload command, disabling translation,
 switching method or model, or the last paired machine unpairing.
@@ -327,6 +373,10 @@ the first `join_audio_stream` latches it on, and the latch is never cleared on l
 anyone has listened the worker keeps filling the queue for the life of the process. A slow
 browser drops frames rather than delaying a caption.
 
+**Clearing the screens** (`POST /api/transcription/clear-display`) hides what is showing on every
+display and changes nothing in the recording. It writes a marker row to the session database, and
+the screens show only captions after it.
+
 **Rooms** mean audio and speech only reach clients that explicitly joined — a caption screen is
 never sent audio it will not play.
 
@@ -344,7 +394,8 @@ parameters. Both are unauthenticated by design — a projector should not need a
 ## Who can reach what
 
 One function gates almost everything, and it tries three things in order. An empty IP whitelist
-means *no other device*; localhost is always allowed.
+means *no other device*; localhost is always allowed. A remote-support session the operator has
+accepted is checked before all three, and reaches only what its level allows.
 
 ```mermaid
 flowchart TD
@@ -376,6 +427,12 @@ Everything that changes state is gated, including every mutating Socket.IO handl
 closed. A **paired machine bypasses the whitelist entirely** for `/api/translate/*` and health,
 authenticated instead by being in the trusted-client list.
 
+**The tunnel gets only the middle gate.** A request through the public Cloudflare link never passes on
+its address or on `?key=`, only with a password login (or an accepted support session). The caption
+screen stays open to anyone with the link, on purpose, so people can follow along.
+
+**The default password opens nothing.** The first login with it has to choose a new one.
+
 Login is throttled at 5 failures per IP with a 30-second lockout, and if password auth is on
 with a blank password, one is generated at boot and printed to the console.
 
@@ -383,8 +440,9 @@ with a blank password, one is generated at boot and printed to the console.
 
 ## Translation
 
-Four paths, one dispatcher. Declining is an ordinary outcome, not an error — a wrong caption in
-front of a congregation is worse than a slower one.
+Four paths, one dispatcher, and **only the chosen one runs**. Declining is an ordinary outcome, not
+an error: the caption is shown in its own language, because a wrong caption in front of a
+congregation is worse than an untranslated one.
 
 ```mermaid
 flowchart TD
@@ -401,17 +459,21 @@ flowchart TD
     G1 -->|no — the default| G2
     G1 -->|yes| RM
     RM -->|success| OUT
-    RM -->|unreachable · fallback = skip| SRC
-    RM -->|unreachable · fallback = local| G2
+    RM -->|unreachable or failed| SRC
     G2 -->|llm| LM
     G2 -->|nllb / madlad — the default| NM
     LM -->|accepted| OUT
-    LM -->|declines validation| NM
+    LM -->|declined, after one retry| SRC
     NM --> OUT
+    NM -->|no model, or it failed| SRC
 
     classDef optin stroke-dasharray:5 4;
     class RM,LM optin;
 ```
+
+**Text still being spoken** is translated too when `live_translation.translate_in_progress` is on
+(default off), by the same dispatcher. The translation then appears before the sentence is over, and
+changes as the sentence grows. Finished captions are translated either way.
 
 **On shipped defaults a caption never leaves the machine and never meets an LLM.** Offload is
 opt-in and requires pairing; the LLM is opt-in and requires changing `translation_method`. Both
@@ -437,12 +499,11 @@ process only reads the result.
 | A figure the speaker gave has vanished, or a crowd of figures appears that the source never had | `numbers` | The two scripture failure modes move numbers in opposite directions: a reference answered with a remembered passage loses them, a range counted out invents them |
 | It runs past `min(max(8, 3 × source words), source + 24)` | `too_long` | Commentary and recited scripture present as length. The floor of 8 stops a two-word caption getting a two-word budget |
 | It falls under `0.45 × source words` (sources of 8+ words only) | `too_short` | Dropped clauses present as brevity — a full sentence answered with *"Thank you."* is fluent, correctly scripted and wrong. Measured at 0.04–0.11% of 36,307 real aligned pairs, so it effectively never fires on a good translation |
-| The input would not fit the context window | — | Checked *before* generating, so an overflow is a decline and never a crash — but **only on `provider: local`**. `n_ctx` sizes the in-process GGUF; an OpenAI-compatible endpoint, the shipped default, is not pre-checked |
+| The input would not fit the context window | — | Checked *before* generating, so an overflow is a decline and never a crash — but **only on `provider: local`**. `n_ctx` sizes the GGUF model STT starts itself; an OpenAI-compatible endpoint, the shipped default, is not pre-checked |
 
-**A rejection buys one retry before it becomes a downgrade.** Falling straight to NMT made
-every new rule a net loss on the captions it caught: the LLM usually had the caption nearly
-right and broke one stated rule. So the caption is asked for again with that rule named, and
-only the second failure falls back. `live_translation.llm.retry_on_reject` turns this off.
+**A rejection buys one retry before the caption goes untranslated.** The LLM usually had it nearly
+right and broke one stated rule. So the caption is asked for again with that rule named, and only
+after a second failure is the original text shown. `live_translation.llm.retry_on_reject` turns this off.
 
 **Two prompt formats, and they are not interchangeable.** `live_translation.llm.prompt_style`
 (default `auto`, which reads the model name) picks between them:
@@ -463,8 +524,9 @@ at all) — both spend a caption's budget to fail the same way. Nor is anything 
 timeout or a transport error, and on the endpoint path the retry is bounded by what remains of
 the caption's budget rather than taking a fresh timeout.
 
-Each caption is an independent two-message call — nothing accumulates between sentences, so
-there is no context to clear.
+Each caption is an independent two-message call by default. `live_translation.llm.context_window`
+(default `1`, up to 5) puts the captions just before it in front as context, as many as fit the
+model. Nothing else accumulates between sentences.
 
 **The glossary only applies to the NMT leg.** Forced terminology is a post-processing replace on
 decoded NMT output — the LLM path, the remote path and both whisper-translate passes never see
@@ -613,7 +675,7 @@ translated every caption and says nothing about the configuration that shaped th
 
 | column | written | why |
 |--------|---------|-----|
-| `mt_engine` | always | It genuinely varies caption to caption: a rejected caption is translated by a different engine (`nmt`) than the one beside it (`llm`), and that is the distinction a later comparison depends on. Three characters, absorbed by existing page slack — **0 KB** measured |
+| `mt_engine` | always | It genuinely varies caption to caption: a declined caption is shown untranslated (`none`) beside ones the LLM translated (`llm`), and that is the distinction a later comparison depends on. Older recordings also have `nmt` rows from when NMT stood in for the LLM. Three characters, absorbed by existing page slack — **0 KB** measured |
 | `mt_model` | only when it differs from the session's | The name is the same string on every row otherwise. Repeating it measured **160 KB on a 3,500-row service**, for something one `session_meta` key already holds |
 | `asr_model` | only when it differs from the session's | Same rule, applied by a trigger rather than by the nineteen INSERT statements — an approach that has to touch all nineteen is one that misses the twentieth |
 
@@ -657,6 +719,18 @@ Instrumentation runs in both processes and is wrapped so it can never break a ca
 | TTS synthesis ms | web | |
 | Access log | web | Every request except static assets, socket transport, and the dashboard polling endpoints (skipped by default); plus every Socket.IO action. Capped at 50,000 rows |
 
+### From the spoken word to the screen
+
+`stt/caption_latency.py` times every word, on the server's clock only: from the moment its sound
+reached the server until text reaching that far was first on a screen. It does so for the
+transcription and for the translation, and once more until the *finished* caption was there. The
+Health page draws all four, and turns the figure into a warning above 8 seconds. The warning is only
+a colour: nothing is skipped or dropped because of it.
+
+The times are kept in the session database (`caption_times` and `screen_times`). A caption no page
+has drawn is left out rather than guessed. What happens before the sound reaches the machine, and in
+a projector after it, is not seen.
+
 Real-time factor above `1.0` reads as degraded and above `1.5` as an error. All live metrics are
 nulled when transcription is not running, so an idle machine never shows stale green.
 
@@ -673,7 +747,7 @@ comparing output between the two.
 | | Live | File |
 |---|---|---|
 | Audio | 1 s chunks into a rolling buffer | whole file, one decode |
-| Model | `model` (default `small`) | `file_transcription.model` — a *different*, smaller default |
+| Model | `model`, or the streaming model in `model.engine` | `file_transcription.model` — chosen separately, always a Whisper-type model |
 | beam_size | 3 | 5 |
 | temperature | forced to 0.0 | fallback ladder 0.0 → 0.8 |
 | VAD · PANNs · energy gate | yes | none |
@@ -714,7 +788,8 @@ portable file rather than a database plus sidecars.
 <details>
 <summary>Symbol reference — expand when you are in the code</summary>
 
-Symbols rather than line numbers: line numbers in a document go stale the first time
+The server's code is in `stt/server`, one module per subject; `speech_to_text.py` holds the shared
+state and starts it. Symbols rather than line numbers: line numbers in a document go stale the first time
 anyone edits the file, and these did. Search for the name.
 
 | Stage | Where |
@@ -730,11 +805,17 @@ anyone edits the file, and these did. Search for the name.
 | Live-line stabiliser | `stt/hypothesis_buffer.py` — `LocalAgreementBuffer.stabilize` |
 | Sentence split + pending buffer | `stt/text_utils.py` — `split_into_sentences`, `remove_overlapping_prefix` |
 | Filters | `stt/text_utils.py` — `filter_hallucinated_text`, `is_whisper_hallucination`, `is_fuzzy_duplicate`, `apply_profanity_filter` |
+| Live caption loop | `stt/server/live_worker.py` — `run_live_session` · the `live_*` modules beside it |
+| Streaming speech model | `stt/server/live_engine.py` · `stt/streaming_engine.py` · `stt/speech_sidecar.py` · `stt/streaming_asr.py` · `stt/speech_engines.py` |
+| Unplugged microphone | `stt/mic_watch.py` — `MicWatch` |
+| Clearing the screens | `stt/display_clear.py` |
+| Spoken word to screen | `stt/caption_latency.py` · `stt/latency_routes.py` |
+| Local LLM process | `stt/llm_process.py` — `LlmProcess` · `stt/llm_sidecar.py` |
 | Emit loops | `emit_new_entries` · `emit_translated_entries` · `emit_audio_stream` · `emit_tts_audio` |
 | Translation dispatcher | `translate_live_text` |
 | Remote / LLM / NMT legs | `_translate_via_remote` · `_translate_via_llm` · `translate_text` |
 | LLM validation | `stt/llm_translate.py` — `validate_translation` · `check_translation` (same rules, names the one that fired) |
-| LLM retry before fallback | `stt/llm_translate.py` — `retry_system_prompt` · `_translate_via_llm` |
+| LLM retry before giving up | `stt/llm_translate.py` — `retry_system_prompt` · `_translate_via_llm` |
 | Offline replay / A-B a change | `stt/translation_replay.py` — `load_session_pairs` · `replay` · `compare` |
 | Model load / unload | `ModelFactory.load_model` · `get_live_translation_model` · `get_local_llm` · `unload_local_llm` |
 | Device ladder | `ModelFactory.load_model` (CUDA → MPS → CPU) · `_load_faster_whisper` (CUDA → CPU only) |
@@ -753,10 +834,6 @@ anyone edits the file, and these did. Search for the name.
 | TTS | `synthesize_tts` · `emit_tts_audio` |
 | Timezone resolution | `stt/config_utils.py` — `resolve_timezone` · `get_configured_timezone` |
 | Overlap de-duplication | `stt/text_utils.py` — `remove_overlapping_prefix` |
-| Live-line stabiliser | `stt/hypothesis_buffer.py` — `LocalAgreementBuffer.stabilize` |
-| LLM validation | `stt/llm_translate.py` — `validate_translation` · `check_translation` (same rules, names the one that fired) |
-| LLM retry before fallback | `stt/llm_translate.py` — `retry_system_prompt` · `_translate_via_llm` |
-| Offline replay / A-B a change | `stt/translation_replay.py` — `load_session_pairs` · `replay` · `compare` |
 
 </details>
 
