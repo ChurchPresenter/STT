@@ -99,15 +99,14 @@ def message(words: List[Word], offset: float, heard: float) -> dict:
 def ram_mb() -> float:
     """Memory this process holds now, or 0 when it cannot be told."""
     try:
-        with open("/proc/self/statm", encoding="ascii") as f:
-            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
-    except (OSError, ValueError, IndexError, AttributeError):
-        try:
-            import psutil
+        if sys.platform == "linux":
+            with open("/proc/self/statm", encoding="ascii") as f:
+                return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+        import psutil
 
-            return float(psutil.Process().memory_info().rss) / 2**20
-        except Exception:
-            return 0.0
+        return float(psutil.Process().memory_info().rss) / 2**20
+    except Exception:
+        return 0.0
 
 
 def watch_ram(limit_mb: float) -> None:
