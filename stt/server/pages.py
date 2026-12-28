@@ -10,31 +10,36 @@ from stt import manager_proxy as _manager_proxy, url_profiles
 srv: Any = None
 
 
-def index():
-    # Check if URL has any parameters
-    if not srv.request.args:
-        # No parameters provided: redirect to the active URL-builder profile (if any)
-        profiles, active = srv.get_url_builder_profiles()
-        params = next((p["params"] for p in profiles if p["name"] == active), None)
-        if params:
-            from flask import redirect, url_for
-            return redirect(url_for('index', **url_profiles.link_params(params, "/")))
-
-    response = srv.make_response(srv.render_template("index.html"))
+def _viewer_page(profile=None):
+    """The caption page. ``profile`` is url_profiles.for_page's, or None when the address has the settings."""
+    response = srv.make_response(srv.render_template("index.html", profile=profile))
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     response.headers['Pragma'] = 'no-cache'
+    if profile:
+        response.headers['X-Profile-Revision'] = profile["rev"]  # what static/follow-profile.js asks for
     return response
+
+
+def index():
+    if srv.request.args:
+        from flask import redirect
+        short = url_profiles.saved_link(srv.request.args)
+        return redirect(short) if short else _viewer_page()
+    # No settings in the address: the active URL-builder profile's, if there is one
+    profiles, active = srv.get_url_builder_profiles()
+    params = next((p["params"] for p in profiles if p["name"] == active), None)
+    return _viewer_page(url_profiles.for_page(params, "/") if params else None)
 
 
 def profile_view(name):
     """Display the page using a named profile's settings, e.g. /profile/lower3rd.
     Case-insensitive; unknown names fall back to the root view."""
-    from flask import redirect, url_for
+    from flask import redirect
     profiles, _ = srv.get_url_builder_profiles()
     profile = url_profiles.find(profiles, name)
     if profile is None:
         return redirect("/")
-    return redirect(url_for("index", **url_profiles.link_params(profile["params"], "/profile/" + profile["name"])))
+    return _viewer_page(url_profiles.for_page(profile["params"], "/profile/" + profile["name"]))
 
 
 def _announce_profiles_changed():

@@ -562,17 +562,14 @@
           // Update both body and td to override responsive CSS
           $('body').css('font-size', size + 'px');
           $('td').css('font-size', size + 'px');
-          // Update URL
-          const url = new URL(window.location);
-          url.searchParams.set('fontSize', size);
-          window.history.replaceState({}, '', url);
+          rememberFontSize(size);
 
           // Recalculate caption mode if active
-          const maxLines = numParam(url.searchParams, 'maxLines', 0);
+          const maxLines = numParam(viewerParams, 'maxLines', 0);
           if (maxLines > 0) {
             // Re-measure line height with new font size
-            const lineHeight = url.searchParams.get('lineHeight') || '1.5';
-            const fontFamily = url.searchParams.get('fontFamily') || 'Arial';
+            const lineHeight = viewerParams.get('lineHeight') || '1.5';
+            const fontFamily = viewerParams.get('fontFamily') || 'Arial';
             const measureTable = $('<table style="visibility: hidden; position: absolute;"><tbody><tr><td><div class="transcription-text"><span>Xg</span></div></td></tr></tbody></table>');
             measureTable.find('.transcription-text').css({
               'font-size': size + 'px',
@@ -617,10 +614,7 @@
           // Listen for font size changes from iframes (when running as parent in "both" mode)
           if (event.data?.type === 'iframeFontSizeChanged') {
             const size = event.data.size;
-            // Update parent URL
-            const url = new URL(window.location);
-            url.searchParams.set('fontSize', size);
-            window.history.replaceState({}, '', url);
+            rememberFontSize(size);
             // Update parent body CSS
             $('body').css('font-size', size + 'px');
             // Sync the other iframe
