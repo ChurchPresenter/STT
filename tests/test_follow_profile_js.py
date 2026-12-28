@@ -13,23 +13,22 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None,
 
 HARNESS = r"""
 const assert = require('assert');
-const { shortLink, nextLocation } = require(process.argv[1]);
-const page = '?fontSize=30&follow=%2Fprofile%2FDefault&rev=aaa';
-const changed = '?fontSize=40&follow=%2Fprofile%2FDefault&rev=bbb';
+const { following, moved } = require(process.argv[1]);
+const page = { follow: '/profile/Default', rev: 'aaa', query: 'fontSize=30' };
+const own = { follow: '/profile/Default', rev: 'aaa' };
 
-assert.strictEqual(shortLink(page), '/profile/Default');
-assert.strictEqual(shortLink(''), '/');
-assert.strictEqual(shortLink('?fontSize=30'), null, 'a hand-built URL follows nothing');
-assert.strictEqual(shortLink('?follow=https%3A%2F%2Fexample.com'), null);
-assert.strictEqual(shortLink('?follow=%2F%2Fexample.com'), null);
+assert.deepStrictEqual(following(page, ''), own);
+assert.deepStrictEqual(following(null, '?fontSize=30&follow=%2Fprofile%2FDefault&rev=aaa'), own);
+assert.deepStrictEqual(following(null, ''), { follow: '/', rev: '' });
+assert.strictEqual(following(null, '?fontSize=30'), null, 'a hand-built address follows nothing');
+assert.strictEqual(following(null, '?follow=https%3A%2F%2Fexample.com'), null);
+assert.strictEqual(following(null, '?follow=%2F%2Fexample.com'), null);
 
-assert.strictEqual(nextLocation(page, changed), '/' + changed);
-assert.strictEqual(nextLocation(page, page), null);
-assert.strictEqual(nextLocation(page.replace('30', '52'), page), null, 'a font tap is not a change');
-assert.strictEqual(nextLocation(page, '?follow=%2F&rev=ccc'), null, 'deleted profile: stay put');
-assert.strictEqual(nextLocation('?fontSize=30', changed), null);
-assert.strictEqual(nextLocation('', '?follow=%2F&rev=ccc'), '/?follow=%2F&rev=ccc', 'a root profile was set');
-assert.strictEqual(nextLocation('', ''), null);
+assert.strictEqual(moved(own, '/profile/Default', 'bbb'), true);
+assert.strictEqual(moved(own, '/profile/Default', 'aaa'), false);
+assert.strictEqual(moved(own, '/', 'ccc'), false, 'deleted profile: stay put');
+assert.strictEqual(moved({ follow: '/', rev: 'aaa' }, '/', null), false, 'no root profile any more: stay put');
+assert.strictEqual(moved({ follow: '/', rev: '' }, '/', 'ccc'), true, 'a root profile was set');
 """
 
 

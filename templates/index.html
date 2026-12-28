@@ -15,6 +15,7 @@
     <script src="{{ url_for('static', filename='poll-fetch.js') }}"></script>
     <script src="{{ url_for('static', filename='nosleep.min.js') }}"></script>
     <script src="{{ url_for('static', filename='keep-awake.js') }}"></script>
+    <script>window.profilePage = {{ profile | tojson }};</script>
     <script src="{{ url_for('static', filename='follow-profile.js') }}"></script>
 
 

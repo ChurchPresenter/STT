@@ -23,9 +23,32 @@
          return /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$/.test(raw || '') ? raw : null;
        }
 
+       // This page's settings: the profile's when opened by its short link (/ or
+       // /profile/<name>), otherwise the address's own.
+       const viewerParams = new URLSearchParams(window.profilePage ? window.profilePage.query : window.location.search);
+
+       // A font size tapped on the screen outlasts a reload: in the address, or for
+       // a short link, which stays short, in this tab, until the profile changes.
+       const tappedSizeKey = window.profilePage && `fontSize ${window.profilePage.follow} ${window.profilePage.rev}`;
+       if (tappedSizeKey) {
+         try {
+           const tapped = sessionStorage.getItem(tappedSizeKey);
+           if (tapped) viewerParams.set('fontSize', tapped);
+         } catch (e) { /* storage is blocked: the profile's own size */ }
+       }
+       function rememberFontSize(size) {
+         viewerParams.set('fontSize', size);
+         if (tappedSizeKey) {
+           try { sessionStorage.setItem(tappedSizeKey, size); } catch (e) { /* lasts until a reload */ }
+         } else {
+           const url = new URL(window.location);
+           url.searchParams.set('fontSize', size);
+           window.history.replaceState({}, '', url);
+         }
+       }
+
        $(document).ready(function () {
-        // Get URL parameters for styling
-        const urlParams = new URLSearchParams(window.location.search);
+        const urlParams = viewerParams;
 
          // Extract all parameters with defaults
          const fontSize = numParam(urlParams, 'fontSize', 32);
@@ -193,7 +216,7 @@
           bothContainer.className = translationLayout === 'side_by_side' ? 'side-by-side' : 'stacked';
 
           // Build iframe URLs with all current params except mode, layout, and inverse
-          const baseParams = new URLSearchParams(window.location.search);
+          const baseParams = new URLSearchParams(viewerParams);
           baseParams.delete('mode');
           baseParams.delete('layout');
           baseParams.delete('inverse');
