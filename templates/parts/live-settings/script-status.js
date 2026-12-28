@@ -1,8 +1,9 @@
 
         // Update transcription status
         // Reflect setup readiness in the getting-started checklist. Each row's
-        // mark flips ☐→☑; once both pass the checklist collapses to "Ready".
-        function renderSetupChecklist(setup) {
+        // mark flips ☐→☑; once both pass the checklist collapses to "Ready",
+        // shown only while Start can be pressed.
+        function renderSetupChecklist(setup, status) {
             const checklist = document.getElementById('setup_checklist');
             const ready = document.getElementById('setup_ready');
             if (!checklist || !ready) return;
@@ -15,7 +16,8 @@
             setMark('setup_row_model', setup.model_ready);
             setMark('setup_row_mic', setup.mic_ready);
             checklist.style.display = setup.ready ? 'none' : 'block';
-            ready.style.display = setup.ready ? 'block' : 'none';
+            const active = ['starting', 'running', 'stopping'].includes(status);
+            ready.style.display = (setup.ready && !active) ? 'block' : 'none';
         }
 
         async function updateStatus() {
@@ -34,7 +36,7 @@
                     const btnResetSession = document.getElementById('btn_reset_session');
 
                     // Reflect setup readiness in the checklist and Start button.
-                    renderSetupChecklist(setup);
+                    renderSetupChecklist(setup, state.status);
 
                     statusText.textContent = state.status.toUpperCase();
                     statusMessage.textContent = state.message;

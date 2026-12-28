@@ -263,4 +263,4 @@ On Linux, the installer can also set up a **systemd service** for auto-start on 
 
 ## License
 
-GPL-3.0, the same as the ChurchPresenter desktop app. See [LICENSE](LICENSE).
+GPL-3.0. See [LICENSE](LICENSE).
