@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 
+from server_source import server_source
 import pytest
 
 from tests.conftest import extract_definitions
@@ -168,9 +169,8 @@ def test_modules_are_found_at_any_depth(tmp_path):
 
 def test_a_conversion_is_staged_and_moved_into_place():
     """An interrupted convert used to leave half a model that then got loaded."""
-    import pathlib
 
-    source = pathlib.Path("speech_to_text.py").read_text(encoding="utf-8")
+    source = server_source()
     assert 'staging = f"{ct2_dir}.converting"' in source
     assert "os.replace(staging, ct2_dir)" in source
     assert '_model_files.dir_status(ct2_dir, "ct2").complete' in source, (

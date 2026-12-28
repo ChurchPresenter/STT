@@ -120,6 +120,13 @@ module = [
 disallow_untyped_defs = true
 
 [[tool.mypy.overrides]]
+# Moved out of speech_to_text.py as they were, and still without annotations. Remove a module
+# from here once it is annotated.
+module = "stt.server.*"
+check_untyped_defs = false
+disable_error_code = ["import-untyped"]
+
+[[tool.mypy.overrides]]
 # Legacy capture loop: Optional process/queue attributes are runtime-guarded
 # (start() sets them before the loop runs); not worth restructuring for types.
 module = "stt.audio_capture"

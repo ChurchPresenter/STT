@@ -1,7 +1,7 @@
 """evaluate_start: turning a start that never finished into one that failed."""
 
-import pathlib
 
+from server_source import server_source
 import pytest
 
 from stt import start_watch
@@ -162,7 +162,7 @@ class TestRefusalBeforeSpawn:
         an operator who reads both concludes there are two problems.
         """
         remedy = "Open the Model Manager and press Repair on this model."
-        source = pathlib.Path("speech_to_text.py").read_text(encoding="utf-8")
+        source = server_source()
 
         assert remedy in source, "the loader stopped offering Repair; this must follow"
         assert remedy in start_watch.refusal_reason("m", "incomplete", "tokenizer.json")

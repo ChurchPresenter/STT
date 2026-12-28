@@ -14,6 +14,7 @@ service.
 
 import ast
 
+from server_source import server_source
 import pytest
 
 SCAN = "_sermon_summary_scan"
@@ -22,7 +23,7 @@ DECIDER = "_sermon_scan_action"
 
 @pytest.fixture(scope="module")
 def module():
-    source = open("speech_to_text.py", encoding="utf-8").read()
+    source = server_source()
     return source, ast.parse(source)
 
 

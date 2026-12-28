@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from server_source import server_source
 from stt.config_secrets import MASK, drop_unchanged, is_secret, is_shipped_password, masked, share_password
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "\n".join(path.read_text(encoding="utf-8")
-                   for path in (ROOT / "speech_to_text.py", *sorted((ROOT / "stt").glob("*_routes.py"))))
+                   for path in sorted((ROOT / "stt").glob("*_routes.py"))) + "\n" + server_source()
 
 
 def body_of(route, method):
