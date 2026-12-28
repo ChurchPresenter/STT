@@ -14,6 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from template_source import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = sorted((REPO / "templates").glob("*.html"))
@@ -54,7 +55,7 @@ class _Nesting(HTMLParser):
 
 def _markup_only(path):
     """Template text with Jinja, script and style removed."""
-    src = path.read_text(encoding="utf-8")
+    src = page_source(path)
     src = re.sub(r"\{%.*?%\}", "", src, flags=re.S)
     src = re.sub(r"<script.*?</script>", "", src, flags=re.S)
     return re.sub(r"<style.*?</style>", "", src, flags=re.S)
@@ -89,16 +90,16 @@ BASE = REPO / "templates" / "base.html"
 
 def test_base_provides_a_fallback_alert():
     """Removing it would silently re-break every page that does not define its own."""
-    assert _ALERT_DEF.search(BASE.read_text(encoding="utf-8"))
+    assert _ALERT_DEF.search(page_source(BASE))
 
 
 @pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
 def test_a_page_that_alerts_can_actually_alert(path):
-    src = path.read_text(encoding="utf-8")
+    src = page_source(path)
     if not _ALERT_CALL.search(src):
         return
     own = _ALERT_DEF.search(src)
-    inherited = "{% extends" in src and _ALERT_DEF.search(BASE.read_text(encoding="utf-8"))
+    inherited = "{% extends" in src and _ALERT_DEF.search(page_source(BASE))
     assert own or inherited, (
         f"{path.name} calls showAlert but neither defines it nor extends a base that does")
 

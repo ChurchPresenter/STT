@@ -1,0 +1,508 @@
+        <div class="main-content">
+            <!-- Settings Panel -->
+            <div class="settings-panel">
+                <form id="serverForm" onsubmit="saveSettings(event)">
+                <h3>🌐 Server Settings</h3>
+
+                <!-- Alert Display -->
+                <div id="alert_message" class="alert" role="status" aria-live="polite"></div>
+
+                <div style="background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 15px;">
+                    <span style="color: var(--danger); font-weight: 600;">⚠️ Important</span><br>
+                    <small style="color: var(--text-primary);">Changes to Host, Port, and Update Interval require server restart to take effect. Stop the server and restart it after saving.</small>
+                </div>
+
+                <div class="info-box" style="font-size: 0.9em;">
+                    🕐 <strong>Current Date & Time (Server):</strong><br>
+                    <span id="current_datetime" style="color: var(--text-primary);" aria-live="polite" aria-atomic="true">Loading...</span><br>
+                    ⏱️ <strong>Uptime:</strong> <span id="server_uptime" style="color: var(--text-primary);" aria-live="polite" aria-atomic="true">Loading...</span><br>
+                    🏷️ <strong>Version:</strong> <span id="server_version" style="color: var(--text-primary);">Loading...</span>
+                    <div id="timezone_warning" style="display: none; margin-top: 8px; padding: 8px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius-sm); color: var(--warning);" aria-live="polite">
+                        ⚠️ <strong>Timezone Mismatch:</strong> Your browser time differs from server time by <span id="time_diff"></span>. File paths will use server time.
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="host">Host Address</label>
+                    <select id="host" name="web_server.host" required>
+                        <option value="0.0.0.0">0.0.0.0 (Accessible from network)</option>
+                        <option value="127.0.0.1">127.0.0.1 (Localhost only)</option>
+                    </select>
+                    <small>Choose who can access the server (requires server restart)</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="port">Port Number (1-65535)</label>
+                    <input type="number" id="port" name="web_server.port" min="1" max="65535" step="1" required>
+                    <small>Port 80 requires admin privileges (requires server restart)</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="update_interval">Update Interval (seconds)</label>
+                    <input type="number" id="update_interval" name="web_server.update_interval" min="0.1" max="5.0" step="0.1" required>
+                    <small>How often UI refreshes - 0.5-1.0s recommended (requires server restart)</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="ip_whitelist">IP Whitelist (one per line)</label>
+                    <textarea id="ip_whitelist" name="web_server.settings_ip_whitelist" rows="4" placeholder="127.0.0.1&#10;::1&#10;192.168.2.0/24"></textarea>
+                    <small>IPs that can access settings pages without a password. Any other device must log in with the password or open a <code>?key=</code> URL.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="server_password">Server Password</label>
+                    <input type="password" id="server_password" autocomplete="new-password" placeholder="Leave blank to keep the current password">
+                    <small>For devices not on the list above, and for anyone coming in through the public tunnel. Other logged-in devices are logged out when it changes.</small>
+                    <div id="default-password-warning" class="danger-box" style="display: none; margin-top: 8px;">
+                        🔒 <strong>This server still has its original password.</strong> Anyone could guess it, so it
+                        is not accepted through the public tunnel. Type a new one here and save.
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="access_token">URL Access Token</label>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <input type="text" id="access_token" name="web_server.access_token" placeholder="(disabled)" oninput="updateAccessTokenExample()" style="flex: 1;">
+                        <button type="button" onclick="generateAccessToken()" class="btn-save" style="background: var(--accent); width: auto; margin: 0; white-space: nowrap;">🔑 Generate</button>
+                    </div>
+                    <small>Lets a device that can't use the login page (e.g. an OBS / browser-source display) get in by putting <code>?key=TOKEN</code> in its URL. Opening such a URL authenticates that browser for the session. Blank = disabled. Click Save to apply. The token appears in URLs/logs — rotate it if leaked.</small>
+                    <small id="access_token_example" style="display:block; margin-top:6px; color: var(--text-secondary); word-break: break-all;"></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="database_path">Database Base Path</label>
+                    <input type="text" id="database_path" name="database.path" placeholder="_AUTOMATIC_BACKUP (default)">
+                    <small>Custom base path. Leave blank to use: _AUTOMATIC_BACKUP</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="database_path_format">Database Path Format</label>
+                    <input type="text" id="database_path_format" name="database.path_format" placeholder="%Y/%m" oninput="updatePreview()">
+                    <small>Python strftime format for subdirectories. Default: %Y/%m</small>
+                    <div style="margin-top: 8px; padding: 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: monospace; font-size: 0.85em; color: var(--text-primary);">
+                        <strong>Full Path:</strong> <span id="database_path_preview">_AUTOMATIC_BACKUP/2025/01/20250108_143527.db</span>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="database_filename_format">Database Filename Format</label>
+                    <input type="text" id="database_filename_format" name="database.filename_format" placeholder="%Y-%m-%d_%H%M%S" oninput="updatePreview()">
+                    <small>Python strftime format for database filenames. Default: %Y-%m-%d_%H%M%S</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="database_filename_prefix">Session Filename Prefix</label>
+                    <input type="text" id="database_filename_prefix" name="database.filename_prefix" placeholder="e.g. Church, Meeting" oninput="updatePreview()">
+                    <small>Optional. Leave blank for date-only filenames, or set a label like "Church" to get 2025-01-08__14-30-00_Church.db</small>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="audio_autostart_enabled" name="audio.autostart">
+                    <label for="audio_autostart_enabled">Auto-start transcription on server launch <small>(applies on next server start)</small></label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="srt_generation_enabled" name="database.srt_enabled">
+                    <label for="srt_generation_enabled">Save Transcription SRT</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="html_generation_enabled" name="database.html_enabled">
+                    <label for="html_generation_enabled">Save Transcription HTML</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translation_srt_enabled" name="live_translation.srt_enabled">
+                    <label for="translation_srt_enabled">Save Translation SRT</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translation_html_enabled" name="live_translation.html_enabled">
+                    <label for="translation_html_enabled">Save Translation HTML</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="audio_backup_wav_enabled" name="audio_backup.wav_enabled">
+                    <label for="audio_backup_wav_enabled">Enable .wav Audio Backup (final session file)</label>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="audio_backup_ts_enabled" name="audio_backup.ts_enabled">
+                    <label for="audio_backup_ts_enabled">Enable .ts Audio Backup (continuous/power-fail safe)</label>
+                </div>
+
+                <div class="form-group">
+                    <label for="audio_backup_path">Audio Backup Base Path</label>
+                    <input type="text" id="audio_backup_path" name="audio_backup.base_directory" placeholder="_AUTOMATIC_BACKUP (default)" oninput="updatePreview()">
+                    <small>Custom base path. Leave blank to use: _AUTOMATIC_BACKUP</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="audio_backup_path_format">Audio Backup Path Format</label>
+                    <input type="text" id="audio_backup_path_format" name="audio_backup.path_format" placeholder="%Y/%m" oninput="updatePreview()">
+                    <small>Python strftime format for subdirectories. Default: %Y/%m</small>
+                    <div style="margin-top: 8px; padding: 8px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: monospace; font-size: 0.85em; color: var(--text-primary);">
+                        <strong>Full Paths:</strong><br>
+                        <span id="audio_path_preview_wav">.wav: _AUTOMATIC_BACKUP/2025/01/20250108_143527.wav</span><br>
+                        <span id="audio_path_preview_ts">.ts: _AUTOMATIC_BACKUP/2025/01/20250108_143527.ts</span>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="audio_backup_filename_format">Audio Filename Format</label>
+                    <input type="text" id="audio_backup_filename_format" name="audio_backup.filename_format" placeholder="%Y-%m-%d_%H%M%S" oninput="updatePreview()">
+                    <small>Python strftime format for audio filenames. Default: %Y-%m-%d_%H%M%S</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="audio_filename_prefix">Audio Filename Prefix</label>
+                    <input type="text" id="audio_filename_prefix" name="audio_backup.filename_prefix" placeholder="Recording" oninput="updatePreview()">
+                    <small>Optional prefix. Example: 2025-01-08_143527_Recording.wav</small>
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="sentry_enabled" name="crash_reporting.sentry_enabled">
+                    <label for="sentry_enabled">Send error reports to the developer (Sentry)</label>
+                </div>
+                <small style="display: block; margin: -6px 0 14px 0; color: var(--text-secondary);">Helps diagnose crashes automatically. Sends the error and its stack trace, the STT version, and your OS, Python and CPU details. No transcription content, no audio, no request bodies, no IP addresses. Requires server restart.</small>
+
+                <button id="main-save-btn" type="submit" class="btn-save" style="background: var(--accent);">💾 Save Settings</button>
+                <button type="button" onclick="updateServer()" class="btn-save" style="background: var(--accent); margin-top: 10px; width: 100%;">⬇️ Update &amp; Restart</button>
+                <button type="button" onclick="restartServer()" class="btn-save" style="background: var(--danger-solid); margin-top: 10px; width: 100%;">🔄 Restart Server</button>
+                <button type="button" onclick="resetAllToDefaults()" class="btn-save" style="background: var(--danger-solid); margin-top: 10px; width: 100%;">⚠️ Reset ALL Settings to Default (Nuclear)</button>
+                <button type="button" onclick="logout()" class="btn-save" style="background: var(--warning); margin-top: 10px; width: 100%;">🚪 Logout</button>
+            </form>
+            </div>
+
+            <!-- Server Panel -->
+            <div class="server-panel">
+                <!-- Disk Space Display -->
+                <div class="settings-card" style="border-color: var(--success);">
+                    <h4>💾 Disk Space Usage</h4>
+                    <div id="disk_space_info" style="font-size: 0.9em; color: var(--text-primary);" aria-live="polite">
+                        <div style="margin-bottom: 10px;">
+                            <strong>Path:</strong> <span id="disk_path">Loading...</span>
+                        </div>
+                        <div style="margin-bottom: 10px;">
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                                <span><strong>Total:</strong> <span id="disk_total">-</span></span>
+                                <span><strong>Free:</strong> <span id="disk_free">-</span></span>
+                                <span><strong>Used:</strong> <span id="disk_used">-</span></span>
+                            </div>
+                            <div style="background: var(--overlay-active); border-radius: 10px; height: 20px; overflow: hidden;">
+                                <div id="disk_usage_bar" style="background: var(--success); height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.5s, background 0.5s;"></div>
+                            </div>
+                        </div>
+                        <div style="text-align: center; font-size: 0.85em; color: var(--text-secondary);">
+                            <span id="disk_percentage" style="font-variant-numeric: tabular-nums;">0%</span> used
+                        </div>
+                    </div>
+                    <div class="info-box">
+                        💡 <strong>Tip:</strong> Monitor disk space regularly to ensure you have enough room for audio backups and database files. The application stores files in the current working directory shown above.
+                    </div>
+                </div>
+
+                <!-- Monitoring & Logs Card -->
+                <div class="settings-card" style="border-color: var(--info);">
+                    <h4>📊 Monitoring &amp; Logs</h4>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <a href="/health" style="flex: 1; min-width: 180px; display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 10px 12px; background: var(--info-bg); border: 1px solid var(--info); border-radius: var(--radius-sm);">
+                            <span style="font-size: 1.2em;">📊</span>
+                            <span style="flex: 1;">
+                                <span style="display: block; color: var(--info); font-weight: 600;">Health &amp; Metrics</span>
+                                <span style="display: block; font-size: 0.82em; color: var(--text-secondary);">Live pipeline, model &amp; system status</span>
+                            </span>
+                            <span style="color: var(--info); font-size: 1.1em;">→</span>
+                        </a>
+                        <a href="/logs" style="flex: 1; min-width: 180px; display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 10px 12px; background: var(--info-bg); border: 1px solid var(--info); border-radius: var(--radius-sm);">
+                            <span style="font-size: 1.2em;">📋</span>
+                            <span style="flex: 1;">
+                                <span style="display: block; color: var(--info); font-weight: 600;">Access Logs</span>
+                                <span style="display: block; font-size: 0.82em; color: var(--text-secondary);">HTTP, API &amp; WebSocket request log</span>
+                            </span>
+                            <span style="color: var(--info); font-size: 1.1em;">→</span>
+                        </a>
+                        <a href="/service-phase" style="flex: 1; min-width: 180px; display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 10px 12px; background: var(--info-bg); border: 1px solid var(--info); border-radius: var(--radius-sm);">
+                            <span style="font-size: 1.2em;">⛪</span>
+                            <span style="flex: 1;">
+                                <span style="display: block; color: var(--info); font-weight: 600;">Service Phase</span>
+                                <span style="display: block; font-size: 0.82em; color: var(--text-secondary);">Detected service parts &amp; operator review</span>
+                            </span>
+                            <span style="color: var(--info); font-size: 1.1em;">→</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Cloudflare Tunnel Card -->
+                <div class="settings-card" id="tunnel-block" style="border-color: var(--info);">
+                    <h4 style="flex-wrap: wrap;">
+                        <span>☁️ Cloudflare Tunnel</span>
+                        <span id="tunnel-status-badge" style="background: var(--bg-elevated); color: var(--text-secondary); border-radius: var(--radius-sm); padding: 1px 8px; font-size: 0.78em; font-weight: 400;">Stopped</span>
+                        <span id="tunnel-autostop" style="font-size: 0.78em; font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums;"></span>
+                    </h4>
+                    <div style="font-size: 0.82em; color: var(--text-secondary); margin-bottom: 10px;">
+                        Gives this server a public URL on demand.
+                        <span id="tunnel-mode-hint">It closes itself <span id="tunnel-delay-label">60</span>s after transcription ends.</span>
+                    </div>
+                    <div class="checkbox-group" style="margin-bottom: 10px;">
+                        <input type="checkbox" id="tunnel_auto_stop_enabled" onchange="saveTunnelAutoStop()" checked>
+                        <label for="tunnel_auto_stop_enabled">Close automatically after transcription ends</label>
+                    </div>
+                    <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+                        <button type="button" id="tunnel-start-btn" onclick="startTunnel()" class="btn-save" style="background: var(--success-solid); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;">▶️ Start</button>
+                        <button type="button" id="tunnel-stop-btn" onclick="stopTunnel()" class="btn-save" style="background: var(--danger-solid); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;" disabled>⏹ Stop</button>
+                        <button type="button" id="tunnel-copy-btn" onclick="copyTunnelUrl(this)" class="btn-save" style="background: var(--accent); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;" disabled>📋 Copy URL</button>
+                    </div>
+                    <div id="tunnel-url-row" style="display: none; align-items: center; gap: 8px; margin-bottom: 10px;">
+                        <a id="tunnel-url" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-family: monospace; font-size: 0.88em;"></a>
+                    </div>
+                    <!-- Share links per saved view. The bare URL lands on whichever
+                         profile is active, which is rarely the one you mean to share. -->
+                    <div id="tunnel-profiles" style="display: none; margin-bottom: 10px;">
+                        <div style="font-size: 0.8em; color: var(--text-secondary); margin-bottom: 6px;">Share a specific view:</div>
+                        <div id="tunnel-profiles-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
+                    </div>
+                    <div id="tunnel-error" style="display: none; color: var(--danger); font-size: 0.82em; margin-bottom: 10px; word-break: break-word;"></div>
+                    <div id="tunnel-startup-warning" style="display: none; color: var(--warning); font-size: 0.8em; margin-bottom: 10px; word-break: break-word;"></div>
+                    <div class="warning-box">
+                        ⚠️ <strong>Anyone with this link can read the live transcript.</strong> The caption display is
+                        open on purpose so you can share it. Settings, recordings and anything that changes state need
+                        the server password — the same one you log in with here. Tunnel traffic shows in
+                        <a href="/logs?origin=tunnel" style="color: inherit; text-decoration: underline;">the logs</a>
+                        as <code>tunnel</code>, with the visitor's real IP.
+                        <br><br>
+                        The link runs through Cloudflare, which decrypts the traffic to pass it on. It could see
+                        anything sent this way, including captions and the server password. Devices on your own
+                        network don't go through it.
+                    </div>
+                    <div id="tunnel-noauth-warning" class="danger-box" style="display: none;">
+                        🔒 <strong>Password login is disabled.</strong> Nobody can authenticate over the tunnel, so it
+                        will serve only the caption display — every settings page and API returns 403. Enable
+                        <em>Password Authentication</em> to use the tunnel for anything else.
+                    </div>
+                </div>
+
+                <!-- Remote Support Card -->
+                <div class="settings-card" id="support-block" style="border-color: var(--info);">
+                    <h4 style="flex-wrap: wrap;">
+                        <span>🛟 Remote Support</span>
+                        <span id="support-badge" style="background: var(--bg-elevated); color: var(--text-secondary); border-radius: var(--radius-sm); padding: 1px 8px; font-size: 0.78em; font-weight: 400;">Off</span>
+                        <span id="support-timer" style="font-size: 0.78em; font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums;"></span>
+                    </h4>
+                    <div style="font-size: 0.82em; color: var(--text-secondary); margin-bottom: 10px;">
+                        Let someone help from outside your network without giving them the server password.
+                        This opens the Cloudflare tunnel and gives you a one-time code to pass to them.
+                        Nothing is shared until you press <strong>Accept</strong> here, and it ends on its own
+                        when the time is up or when you press Stop.
+                    </div>
+                    <div id="support-setup">
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label for="support-level">What can they see and do?</label>
+                            <select id="support-level" onchange="updateSupportLevelHint()">
+                                <option value="read">Read-only: status and the diagnostic report (no captions, no settings)</option>
+                                <option value="full">Full access: also change settings (like the admin password does)</option>
+                            </select>
+                            <small id="support-level-hint" style="color: var(--text-secondary);"></small>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label for="support-minutes">For how long?</label>
+                            <select id="support-minutes">
+                                <option value="30">30 minutes</option>
+                                <option value="60" selected>1 hour</option>
+                                <option value="120">2 hours</option>
+                                <option value="240">4 hours</option>
+                            </select>
+                        </div>
+                        <button type="button" id="support-start-btn" onclick="startSupport()" class="btn-save" style="background: var(--success-solid); flex: 0 0 auto; width: auto; margin: 0 0 10px 0; padding: 6px 14px;">▶️ Start support session</button>
+                    </div>
+                    <div id="support-live" style="display: none;">
+                        <div style="margin-bottom: 10px;">
+                            <div style="font-size: 0.8em; color: var(--text-secondary);">Send them this link and code:</div>
+                            <a id="support-url" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-family: monospace; font-size: 0.88em;"></a>
+                            <div id="support-code" style="font-family: monospace; font-size: 1.6em; letter-spacing: 0.15em; margin: 6px 0;"></div>
+                            <button type="button" onclick="copySupport(this)" class="btn-save" style="background: var(--accent); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;">📋 Copy link and code</button>
+                            <div id="support-code-gone" style="display: none; font-size: 0.8em; color: var(--text-secondary); margin-top: 6px;">The code is shown only when the session starts. Stop and start again for a new one.</div>
+                        </div>
+                        <div id="support-pending" style="display: none; margin-bottom: 10px;"></div>
+                        <div id="support-connected" style="display: none; margin-bottom: 10px;"></div>
+                        <button type="button" id="support-stop-btn" onclick="stopSupport()" class="btn-save" style="background: var(--danger-solid); flex: 0 0 auto; width: auto; margin: 0; padding: 6px 14px;">⏹ Stop and revoke</button>
+                    </div>
+                    <div id="support-error" style="display: none; color: var(--danger); font-size: 0.82em; margin-top: 10px; word-break: break-word;"></div>
+                    <div class="warning-box" style="margin-top: 10px;">
+                        ⚠️ Only give the code to someone you trust, and only press Accept when you expect them.
+                        <strong>Full access</strong> includes settings that hold passwords, such as the network-share
+                        login. Everything they do appears in <a href="/logs?origin=tunnel" style="color: inherit; text-decoration: underline;">the logs</a>.
+                    </div>
+                </div>
+
+                <!-- API Endpoints Card -->
+                <div class="settings-card" style="border-color: var(--info);">
+                    <h4>🔌 API Endpoints</h4>
+                    <div class="description" style="margin-bottom: 12px;">
+                        All available API endpoints for integration and automation.
+                    </div>
+                    <div style="margin-bottom: 10px; font-size: 0.82em; color: var(--text-secondary);">
+                        <span style="background: rgba(245,158,11,0.15); color: var(--warning); border-radius: var(--radius-sm); padding: 1px 6px; font-size: 0.85em; margin-right: 6px;">🔒 Auth</span> requires a whitelisted IP, password login, or a <code>?key=</code> access token &nbsp;·&nbsp;
+                        <span style="background: var(--bg-secondary); color: var(--text-secondary); border-radius: var(--radius-sm); padding: 1px 6px; font-size: 0.85em; margin-right: 6px;">Open</span> accessible from any IP
+                    </div>
+                    <div id="api-endpoints-list" style="max-height: 400px; overflow-y: auto;" aria-live="polite">
+                        <div style="color: var(--text-secondary);">Loading endpoints...</div>
+                    </div>
+                    <div class="info-box">
+                        💡 <strong>Tip:</strong> Click the copy button to copy the full endpoint URL to clipboard.
+                    </div>
+                </div>
+
+                <div class="settings-card" style="border-color: var(--info);">
+                    <h4>🩺 Diagnostic Report</h4>
+                    <div class="description" style="margin-bottom: 12px;">
+                        Collects everything a support thread normally has to ask for: app version,
+                        OS, RAM and GPU, the models on disk <em>and whether their files are actually
+                        complete</em>, the audio devices this machine can see, and the operational
+                        lines from the end of the log.
+                    </div>
+                    <div class="info-box" style="margin-bottom: 12px;">
+                        🔒 <strong>Nothing is uploaded.</strong> The report downloads to this
+                        computer for you to read first. Transcript text and passwords are never
+                        included &mdash; only settings and log lines from a vetted list can appear.
+                    </div>
+                    <button type="button" onclick="downloadDiagnosticReport()" class="btn-save"
+                            style="background: var(--accent); width: 100%;">📋 Download Diagnostic Report</button>
+                    <div id="diagnostic-status" style="margin-top: 8px; font-size: 0.85em; color: var(--text-secondary);" aria-live="polite"></div>
+                </div>
+
+                <!-- Masonry grid for info cards -->
+                <div class="masonry-grid">
+                    <!-- Network Access Card -->
+                    <div class="settings-card">
+                        <h4>🌐 Network Access</h4>
+                        <div class="description">
+                            <strong>Host Options:</strong><br>
+                            • <code>0.0.0.0</code> - Accessible from any device on your network<br>
+                            • <code>127.0.0.1</code> - Only accessible from this computer
+                        </div>
+                        <div class="warning-box">
+                            ⚠️ <strong>Security:</strong> Using 0.0.0.0 allows network access. Make sure you trust devices on your network or use IP whitelist below.
+                        </div>
+                    </div>
+
+                    <!-- Port Configuration Card -->
+                    <div class="settings-card">
+                        <h4>🔌 Port Configuration</h4>
+                        <div class="description">
+                            <strong>Common Ports:</strong><br>
+                            • <code>80</code> - Standard HTTP (requires admin/root)<br>
+                            • <code>8080</code> - Alternative HTTP (no special privileges)<br>
+                            • <code>5000</code> - Common development port<br>
+                            • <code>3000</code> - Alternative development port
+                        </div>
+                        <div class="warning-box">
+                            ⚠️ <strong>Note:</strong> Port 80 requires administrator/root privileges.
+                        </div>
+                    </div>
+
+                    <!-- Performance Card -->
+                    <div class="settings-card">
+                        <h4>⚡ Performance Settings</h4>
+                        <div class="description">
+                            <strong>Update Interval:</strong><br>
+                            • <code>0.1-0.5s</code> - Very responsive, higher CPU usage<br>
+                            • <code>0.5-1.0s</code> - Balanced (recommended)<br>
+                            • <code>1.0-5.0s</code> - Lower CPU usage, less responsive
+                        </div>
+                        <div class="info-box">
+                            💡 <strong>Tip:</strong> Lower values = more responsive but use more system resources.
+                        </div>
+                    </div>
+
+                    <!-- Security Card -->
+                    <div class="settings-card">
+                        <h4>🔒 Security Settings</h4>
+                        <div class="description">
+                            <strong>IP Whitelist Examples:</strong><br>
+                            • <code>127.0.0.1</code> or <code>::1</code> - localhost only<br>
+                            • <code>192.168.1.100</code> - specific IP<br>
+                            • <code>192.168.2.0/24</code> - entire subnet<br>
+                            • <code>0.0.0.0/0</code> - allow all (not recommended)
+                        </div>
+                        <div class="warning-box">
+                            ⚠️ Non-whitelisted devices must log in with the password or use a <code>?key=</code> token to reach settings pages. The index page is always accessible.
+                        </div>
+                    </div>
+
+                    <!-- Database Settings Card -->
+                    <div class="settings-card">
+                        <h4>💾 Database Settings</h4>
+                        <!-- Transcription Lock Warning -->
+                        <div id="transcription_lock_warning" style="display: none; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 12px;" aria-live="polite">
+                            <span style="color: var(--warning); font-weight: 600;">⚠️ Live Transcription Running</span><br>
+                            <small style="color: var(--text-primary);">Database and audio backup settings are locked. Stop transcription to modify these settings.</small>
+                        </div>
+                        <div class="description">
+                            <strong>Python strftime Format Codes:</strong><br>
+                            • <code>%Y</code> - 4-digit year (2025)<br>
+                            • <code>%m</code> - 2-digit month (01-12)<br>
+                            • <code>%d</code> - 2-digit day (01-31)<br>
+                            • <code>%H</code> - 2-digit hour 24h (00-23)<br>
+                            • <code>%M</code> - 2-digit minute (00-59)<br>
+                            • <code>%S</code> - 2-digit second (00-59)<br>
+                            • <code>%A</code> - Weekday name (Monday)<br>
+                            • <code>%B</code> - Month name (January)<br>
+                            • <code>%W</code> - Week number (00-53)
+                        </div>
+                        <div class="description">
+                            <strong>Path Format Examples:</strong><br>
+                            • <code>%Y/%m</code> → 2025/01/<br>
+                            • <code>%Y/%m/%d</code> → 2025/01/08/<br>
+                            • <code>Daily/%Y-%m-%d</code> → Daily/2025-01-08/<br>
+                            • <code>Weekly/%Y-W%W</code> → Weekly/2025-W02/<br>
+                            • <code>%B_%Y</code> → January_2025/
+                        </div>
+                        <div class="description">
+                            <strong>Filename Format Examples:</strong><br>
+                            • <code>%Y-%m-%d_%H%M%S</code> → 2025-01-08_143022<br>
+                            • <code>%Y%m%d_%H%M</code> → 20250108_1430<br>
+                            • <code>%A_%Y-%m-%d</code> → Wednesday_2025-01-08
+                        </div>
+                    </div>
+
+                    <!-- Audio Backup Card -->
+                    <div class="settings-card">
+                        <h4>🎙️ Audio Backup</h4>
+                        <div class="description">
+                            <strong>Two backup formats available:</strong><br>
+                            • <strong>.wav</strong> - Final session file, created when transcription stops<br>
+                            • <strong>.ts</strong> - Continuous MPEG-TS backup, power-fail safe (survives crashes)
+                        </div>
+                        <div class="description">
+                            <strong>Backup Settings:</strong><br>
+                            • Both formats use the same path and filename settings<br>
+                            • Default base path: <code>_AUTOMATIC_BACKUP</code><br>
+                            • Uses Python strftime format codes for paths and filenames
+                        </div>
+                        <div class="description">
+                            <strong>Audio Path Examples:</strong><br>
+                            • <code>%Y/%m</code> → 2025/01/<br>
+                            • <code>ByMonth/%Y-%m</code> → ByMonth/2025-01/<br>
+                            • <code>Daily/%Y-%m-%d</code> → Daily/2025-01-08/
+                        </div>
+                        <div class="description">
+                            <strong>Audio Filename Examples:</strong><br>
+                            • <code>%Y-%m-%d-%H%M%S</code> → 2025-01-08-143022.wav/.ts<br>
+                            • <code>Voice_%Y-%m-%d</code> → Voice_2025-01-08.wav/.ts
+                        </div>
+                        <div class="warning-box">
+                            ⚠️ Audio backups can consume significant disk space over time. The .ts format is recommended for long recordings as it survives power failures.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="unsaved-bar" class="unsaved-bar" role="status" aria-live="polite">
+            <div class="unsaved-bar-inner">
+                <span class="unsaved-dot" aria-hidden="true"></span>
+                <span class="unsaved-label">Unsaved changes</span>
+                <button type="button" onclick="document.getElementById('serverForm').requestSubmit()" class="btn-save unsaved-save">Save</button>
+            </div>
+        </div>

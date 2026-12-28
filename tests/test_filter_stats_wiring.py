@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from server_source import server_source
+from template_source import page_source
 
 SRC = server_source()
 
@@ -26,9 +27,9 @@ def test_corrections_page_gets_the_filter_stats_not_health():
 
 
 def test_corrections_template_polls_the_filter_stats():
-    html = (Path(__file__).resolve().parent.parent / "templates" / "corrections.html").read_text(encoding="utf-8")
+    html = page_source(Path(__file__).resolve().parent.parent / "templates" / "corrections.html")
     assert "/api/corrections/filter-stats" in html and 'id="filter-alert"' in html
-    health = (Path(__file__).resolve().parent.parent / "templates" / "health.html").read_text(encoding="utf-8")
+    health = page_source(Path(__file__).resolve().parent.parent / "templates" / "health.html")
     assert "c-filters" not in health
 
 

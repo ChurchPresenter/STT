@@ -1,0 +1,148 @@
+        /* Status dot override — smaller inside pill badge */
+        .status-indicator .status-dot {
+            width: 6px;
+            height: 6px;
+        }
+
+        /* Translation Panel */
+        .translation-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        /* Translation Preview */
+        .translation-preview {
+            background: var(--success-bg);
+            border: 1px solid var(--success);
+            padding: 16px;
+            border-radius: var(--radius-md);
+        }
+
+        .translation-preview .section-title {
+            color: var(--text-primary);
+            font-size: 1em;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .preview-content {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .preview-section {
+            background: var(--bg-base);
+            padding: 12px;
+            border-radius: var(--radius-sm);
+            min-height: 80px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .preview-section small {
+            display: block;
+            color: var(--text-secondary);
+            font-size: 0.75em;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .preview-text {
+            color: var(--text-primary);
+            font-size: 0.9em;
+            line-height: 1.5;
+        }
+
+        .preview-text .in-progress {
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        .preview-empty {
+            color: var(--text-muted);
+            font-style: italic;
+            text-align: center;
+            padding: 20px;
+        }
+
+        /* Language search */
+        .language-search-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .language-search {
+            flex: 1 1 auto;
+            padding: 8px 12px;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 0.85em;
+        }
+
+        .language-search:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .language-count {
+            flex: 0 0 auto;
+            font-size: 0.75em;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+
+        .language-grid-empty {
+            padding: 12px 10px;
+            font-size: 0.8em;
+            color: var(--text-secondary);
+        }
+
+        /* Language Grid */
+        .language-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 8px;
+            max-height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            background: var(--bg-base);
+            border-radius: var(--radius-sm);
+            margin-top: 10px;
+        }
+
+        .language-item {
+            padding: 6px 10px;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8em;
+            color: var(--text-primary);
+            transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+        }
+
+        .language-item:hover {
+            background: var(--border);
+            border-color: var(--accent);
+        }
+
+        .language-item.selected {
+            background: var(--accent);
+            color: var(--bg-base);
+            border-color: var(--accent);
+        }
+
+        /* .unsaved-bar styles are shared from base.html */
+
+        @media (prefers-reduced-motion: reduce) {
+            .language-item {
+                transition: none;
+            }
+        }

@@ -1,0 +1,613 @@
+            <!-- Model Manager Panel -->
+            <div class="model-manager-panel">
+
+            <!-- Alert Display -->
+            <div id="alert_message" class="alert" role="status" aria-live="polite"></div>
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Processing...</p>
+                </div>
+
+                <!-- Model Configuration Card -->
+                <div class="settings-card">
+                    <h4>⚙️ Model Configuration</h4>
+
+                    <div class="config-layout">
+                        <!-- Left Column: Configuration Form -->
+                        <div class="config-form">
+                            <div class="form-group">
+                                <label>Configure Model For</label>
+                                <style>
+                                    .ctx-btn-group { display:flex; gap:6px; flex-wrap:wrap; }
+                                    .ctx-btn { flex:1 1 0; min-width:120px; padding:9px 12px; border:1px solid var(--border); background:var(--bg-elevated); color:var(--text-primary); border-radius:var(--radius-sm); cursor:pointer; font-size:0.9em; text-align:center; }
+                                    .ctx-btn:hover { border-color:var(--accent); }
+                                    .ctx-btn.active { background:var(--accent); color:var(--text-primary); border-color:var(--accent); font-weight:600; }
+                                </style>
+                                <div class="ctx-btn-group">
+                                    <button type="button" class="ctx-btn active" data-ctx="live" onclick="setConfigContext('live')">🎙️ Live Transcription</button>
+                                    <button type="button" class="ctx-btn" data-ctx="translation" onclick="setConfigContext('translation')">🌐 Translation</button>
+                                    <button type="button" class="ctx-btn" data-ctx="file" onclick="setConfigContext('file')">📁 File Transcription</button>
+                                </div>
+                                <input type="hidden" id="config_context" value="live">
+                                <small>Choose which context to configure</small>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="config_model_type">Model Type</label>
+                                <select id="config_model_type" onchange="updateConfigModelUI()">
+                                    <option value="faster_whisper">Faster Whisper (4-10x faster)</option>
+                                    <option value="whisper">Whisper (OpenAI)</option>
+                                    <option value="downloaded">Downloaded Models</option>
+                                </select>
+                            </div>
+
+                            <!-- Live Model Settings (moved here) -->
+                            <div id="config_live_whisper_settings">
+                                <div class="form-group">
+                                    <label for="config_live_whisper_model">Whisper Model</label>
+                                    <select id="config_live_whisper_model">
+                                        <option value="">Loading downloaded models...</option>
+                                    </select>
+                                </div>
+
+                            </div>
+
+                            <!-- File Model Settings (moved here) -->
+                            <div id="config_file_whisper_settings" style="display: none;">
+                                <div class="form-group">
+                                    <label for="config_file_whisper_model">Whisper Model</label>
+                                    <select id="config_file_whisper_model">
+                                        <option value="">Loading downloaded models...</option>
+                                    </select>
+                                </div>
+
+                            </div>
+
+                            <!-- Faster Whisper Settings for Live -->
+                            <div id="config_live_faster_whisper_settings" style="display: none;">
+                                <div class="form-group">
+                                    <label for="config_live_faster_whisper_model">Faster Whisper Model</label>
+                                    <select id="config_live_faster_whisper_model">
+                                        <option value="">No faster-whisper models downloaded</option>
+                                    </select>
+                                    <small>Download models from the "Faster Whisper" tab in Model Library</small>
+                                </div>
+                            </div>
+
+                            <!-- Faster Whisper Settings for File -->
+                            <div id="config_file_faster_whisper_settings" style="display: none;">
+                                <div class="form-group">
+                                    <label for="config_file_faster_whisper_model">Faster Whisper Model</label>
+                                    <select id="config_file_faster_whisper_model">
+                                        <option value="">No faster-whisper models downloaded</option>
+                                    </select>
+                                    <small>Download models from the "Faster Whisper" tab in Model Library</small>
+                                </div>
+                            </div>
+
+                    <!-- HuggingFace Settings (moved here) -->
+                    <div id="config_live_huggingface_settings" style="display: none;">
+                        <div class="form-group">
+                            <label for="config_live_hf_model">Select HuggingFace Model</label>
+                            <select id="config_live_hf_model">
+                                <option value="">No HuggingFace models downloaded</option>
+                            </select>
+                            <small>Downloaded HuggingFace models will appear here</small>
+                        </div>
+
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="config_live_hf_flash_attention">
+                            <label for="config_live_hf_flash_attention">Flash Attention 2 (GPU)</label>
+                        </div>
+                    </div>
+
+                    <div id="config_file_huggingface_settings" style="display: none;">
+                        <div class="form-group">
+                            <label for="config_file_hf_model">Select HuggingFace Model</label>
+                            <select id="config_file_hf_model">
+                                <option value="">No HuggingFace models downloaded</option>
+                            </select>
+                            <small>Downloaded HuggingFace models will appear here</small>
+                        </div>
+
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="config_file_hf_flash_attention">
+                            <label for="config_file_hf_flash_attention">Flash Attention 2 (GPU)</label>
+                        </div>
+                    </div>
+
+                    <!-- Downloaded Models Settings (combines HuggingFace + Local) -->
+                    <div id="config_live_downloaded_settings" style="display: none;">
+                        <div class="form-group">
+                            <label for="config_live_downloaded_model">Select Downloaded Model</label>
+                            <select id="config_live_downloaded_model">
+                                <option value="">No models downloaded</option>
+                            </select>
+                            <small>Downloaded HuggingFace and uploaded local models will appear here</small>
+                        </div>
+                    </div>
+
+                    <div id="config_file_downloaded_settings" style="display: none;">
+                        <div class="form-group">
+                            <label for="config_file_downloaded_model">Select Downloaded Model</label>
+                            <select id="config_file_downloaded_model">
+                                <option value="">No models downloaded</option>
+                            </select>
+                            <small>Downloaded HuggingFace and uploaded local models will appear here</small>
+                        </div>
+                    </div>
+
+                    <!-- Translation Model Settings -->
+                    <div id="config_translation_settings" style="display: none;">
+                        <div class="form-group">
+                            <label for="config_translation_method">Translation Method</label>
+                            <select id="config_translation_method" onchange="onConfigTranslationMethodChange()">
+                                <option value="nllb">NLLB Model (any language)</option>
+                                <option value="madlad">MADLAD-400 (Google, any language)</option>
+                                <option value="llm">LLM (instruction model, best terminology)</option>
+                                <option value="whisper_translate">Whisper Translate (English only)</option>
+                                <option value="whisper_forced_lang">Whisper Forced Language (Experimental)</option>
+                            </select>
+                            <small>The engine that translates. The settings below configure the NLLB/MADLAD model — which those engines use directly, and an LLM falls back to.</small>
+                        </div>
+
+                        <!-- Shown when the active engine is not an NMT model, so the
+                             controls below describe something that is not running. -->
+                        <div id="config_translation_not_nmt" style="display:none; background: var(--info-bg, var(--bg-tertiary)); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                            <small id="config_translation_not_nmt_text" style="color: var(--text-secondary);"></small>
+                        </div>
+
+                        <!-- The LLM that actually translates. This is a model
+                             manager, so the model belongs here: sending the
+                             operator to another page to answer "which model is
+                             running" was the reason the panel read as though
+                             MADLAD were doing the work. Prompt, token budget and
+                             timeouts stay on the Translation Settings page —
+                             they are tuning, not model selection. -->
+                        <div id="config_llm_group" style="display:none;">
+                            <div class="form-group">
+                                <label for="config_llm_provider">LLM provider</label>
+                                <select id="config_llm_provider" onchange="onConfigLlmProviderChange()">
+                                    <option value="local">Local GGUF (in-process, llama.cpp)</option>
+                                    <option value="endpoint">OpenAI-compatible endpoint</option>
+                                </select>
+                                <small>Local runs a downloaded GGUF here with no server or extra port.</small>
+                            </div>
+
+                            <div id="config_llm_local_group" class="config-pair">
+                                <div class="form-group">
+                                    <label for="config_llm_gguf_repo">GGUF model</label>
+                                    <select id="config_llm_gguf_repo" onchange="onConfigLlmRepoChange()">
+                                        <option value="">Loading downloaded GGUFs...</option>
+                                    </select>
+                                    <small id="config_llm_gguf_hint">Downloaded on this machine. Get more under 🧠 LLM Translation Models (GGUF) below.</small>
+                                </div>
+                                <div class="form-group">
+                                    <label for="config_llm_gguf_file">Quantisation</label>
+                                    <select id="config_llm_gguf_file"></select>
+                                    <small>Q4_K_M is the usual choice — smallest that still translates well.</small>
+                                </div>
+                            </div>
+
+                            <div id="config_llm_endpoint_group" style="display:none;">
+                                <div id="config_llm_endpoint_summary" style="background: var(--info-bg, var(--bg-tertiary)); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                                    <small style="color: var(--text-secondary);">
+                                        <strong>Endpoint:</strong> <span id="config_llm_endpoint_text">—</span><br>
+                                        <strong>Model:</strong> <span id="config_llm_endpoint_model">—</span><br>
+                                        Set the URL, model name and any API key in <a href="/translation" style="color: var(--accent);">Translation Settings</a>.
+                                    </small>
+                                </div>
+                            </div>
+
+                            <small style="display:block; margin: -4px 0 12px; color: var(--text-secondary);">
+                                System prompt, token budget and timeouts live in
+                                <a href="/translation" style="color: var(--accent);">Translation Settings</a>.
+                            </small>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="config_translation_model" id="config_translation_model_label">Translation Model</label>
+                            <select id="config_translation_model">
+                                <option value="">Loading downloaded models...</option>
+                            </select>
+                            <small id="config_translation_model_hint">Select from downloaded NLLB &amp; MADLAD models</small>
+                        </div>
+
+                        <!-- Sits under the model it governs: on an LLM session the control
+                             above chooses the fallback model, and these two say when it is
+                             used at all. Hidden on every other engine, where nothing
+                             declines a caption. Wording matches the Translations page. -->
+                        <div id="config_llm_fallback_group" style="display:none;">
+                            <div class="form-group">
+                                <label for="config_llm_fallback">If the LLM declines a caption</label>
+                                <select id="config_llm_fallback">
+                                    <option value="nmt">Use the fallback model (NLLB/MADLAD)</option>
+                                    <option value="skip">Show the original text — no fallback weights in memory</option>
+                                </select>
+                                <small>The fallback model loads on the first declined caption and stays resident for the session — several GB to serve roughly one caption in a hundred. "Show the original text" never loads it, which on a memory-bound machine is the room a larger LLM needs. Choosing <strong>None</strong> above has the same practical effect.</small>
+                            </div>
+                            <div class="form-group">
+                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                    <input type="checkbox" id="config_llm_retry_on_reject" style="width:auto;">
+                                    Retry once when a caption fails validation
+                                </label>
+                                <small>Asks the model again with the broken rule named, before falling back. Costs a second call only on the captions that are rejected; never after a timeout, and not available under the TranslateGemma prompt format.</small>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                <input type="checkbox" id="config_translation_use_gpu" style="width:auto;">
+                                Use GPU for translation
+                            </label>
+                            <small>Disable to run the translation model on CPU, freeing GPU memory for transcription. Reloads the model.</small>
+                        </div>
+                        <!-- fp16 and int8 are mutually exclusive (syncCt2Fp16),
+                             so they belong side by side rather than stacked. -->
+                        <div class="config-pair">
+                            <div class="form-group">
+                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                    <input type="checkbox" id="config_use_fp16" style="width:auto;">
+                                    Half precision (fp16) on GPU
+                                </label>
+                                <small>Faster and ~half the VRAM (GPU only). MPS fp16 can occasionally garble output — turn off if translations look wrong. Ignored when CTranslate2 is on. Reloads the model.</small>
+                            </div>
+                            <div class="form-group">
+                                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                    <input type="checkbox" id="config_use_ctranslate2" style="width:auto;" onchange="syncCt2Fp16('config_use_ctranslate2','config_use_fp16')">
+                                    Use CTranslate2 (int8)
+                                </label>
+                                <small>int8 CPU backend for NLLB &amp; MADLAD — much smaller/faster (e.g. MADLAD-3B in ~3&nbsp;GB), recommended for low-RAM machines like a 16&nbsp;GB Mac. Converts to int8 once on first use (briefly needs ~model-size RAM). No Apple Metal (CPU int8 there). Reloads the model.</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Save and Reload Buttons (moved here) -->
+                    <div class="sync-buttons">
+                        <button class="sync-btn primary" onclick="saveModelManager()">
+                            💾 Save Changes
+                        </button>
+                        <button class="sync-btn secondary" onclick="loadModelManager()">
+                            ↻ Reload
+                        </button>
+                        <button class="sync-btn" style="background: var(--warning-solid); color: #14161B;" onclick="restartApplication()">
+                            🔄 Restart Application
+                        </button>
+                    </div>
+                        </div>
+
+                        <!-- Right Column: Current Configuration Display -->
+                        <div class="config-display">
+                            <div class="model-card live compact">
+                                <h4>🎙️ Live Transcription</h4>
+                                <div id="live_model_summary">
+                                    Loading...
+                                </div>
+                            </div>
+
+                            <div class="model-card live compact">
+                                <h4>🌐 Translation</h4>
+                                <div id="translation_model_summary">
+                                    Loading...
+                                </div>
+                            </div>
+
+                            <div class="model-card file compact">
+                                <h4>📁 File Transcription</h4>
+                                <div id="file_model_summary">
+                                    Loading...
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Disk Space Display (Compact) -->
+                <div class="storage-strip">
+                    <div style="display: flex; gap: 20px; align-items: center;">
+                        <span><strong>💾 Disk:</strong> <span id="disk-space-path">-</span></span>
+                        <span><strong>Total:</strong> <span id="disk-space-total">-</span></span>
+                        <span><strong>Free:</strong> <span id="disk-space-free">-</span></span>
+                        <span><strong>Used:</strong> <span id="disk-space-used">-</span></span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <div style="width: 150px; height: 6px; background: var(--overlay-active); border-radius: 3px; overflow: hidden;">
+                            <div id="disk-space-bar" style="height: 100%; width: 100%; background: var(--success); transform: scaleX(0); transform-origin: left; transition: transform 0.3s, background 0.3s;"></div>
+                        </div>
+                        <span id="disk-space-percent" style="min-width: 40px; font-weight: 600;">0%</span>
+                    </div>
+                </div>
+
+                <!-- Download Progress Display -->
+                <div id="download_progress_container" style="display: none; background: var(--bg-card); border: 1px solid var(--border); padding: 16px; border-radius: var(--radius-sm); margin-top: 20px;">
+                    <h4 style="margin: 0 0 12px 0; color: var(--text-primary); font-size: 0.9em;">📥 Downloading Models</h4>
+                    <div id="download_progress_list" aria-live="polite" aria-label="Download progress"></div>
+                </div>
+
+                <!-- Model Library Section -->
+                <div class="model-library">
+                    <h4>📚 Model Library</h4>
+
+                    <div id="transcription-warning" class="warning-box" style="display: none;">
+                        ⚠️ <strong>Transcription is running.</strong> Stop transcription to download models. Downloading models while transcription is active will cause GPU memory errors.
+                    </div>
+
+                    <div class="lib-toolbar" role="search">
+                        <div class="lib-seg" role="group" aria-label="Language filter">
+                            <button type="button" class="lib-seg-btn active" aria-pressed="true" data-lang-filter="all">All</button>
+                            <button type="button" class="lib-seg-btn" aria-pressed="false" data-lang-filter="english">English-only</button>
+                            <button type="button" class="lib-seg-btn" aria-pressed="false" data-lang-filter="multi">Multilingual</button>
+                        </div>
+                        <label class="lib-search"><span class="sr-only">Search models</span>
+                            <input type="search" id="lib_search" placeholder="Search models" autocomplete="off">
+                        </label>
+                    </div>
+
+                    <div class="model-tabs" style="display: flex; align-items: center; gap: 10px;">
+                        <button class="model-tab active" onclick="switchModelTab('faster_whisper')">⚡ Faster Whisper</button>
+                        <button class="model-tab" onclick="switchModelTab('whisper')">🤖 Whisper</button>
+                        <button class="model-tab" onclick="switchModelTab('translation')">🌐 Translation</button>
+                        <button class="model-tab" onclick="switchModelTab('tts')">🔊 TTS</button>
+                        <button class="model-tab" onclick="switchModelTab('audio_detection')">🎧 Audio Detection</button>
+                        <button class="model-tab" onclick="switchModelTab('add')">📥 Add Models</button>
+                        <button class="model-tab" onclick="switchModelTab('my_downloaded')">📦 Downloaded Models</button>
+                        <button id="refresh_faster_whisper_btn" class="model-btn" onclick="refreshFasterWhisperModels()" style="margin-left: auto; background: var(--warning-solid); color: #14161B; padding: 8px 16px; font-size: 0.85em;">🔄 Check for New Models</button>
+                        <button id="refresh_whisper_btn" class="model-btn" onclick="refreshWhisperModels()" style="margin-left: auto; background: var(--accent); color: var(--text-primary); padding: 8px 16px; font-size: 0.85em; display: none;">🔄 Check for New Models</button>
+                    </div>
+
+                    <!-- Faster Whisper Models -->
+                    <div id="faster_whisper_models" class="model-list">
+                        <div id="faster_whisper_models_list" aria-live="polite" aria-label="Faster Whisper model list">
+                            <div class="model-item">
+                                <div class="model-info">
+                                    <div class="model-name">Loading faster-whisper models...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Whisper Models -->
+                    <div id="whisper_models" class="model-list" style="display: none;">
+                        <div id="whisper_models_list" aria-live="polite" aria-label="Whisper model list">
+                            <div class="model-item">
+                                <div class="model-info">
+                                    <div class="model-name">Loading models...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Translation Models (separate tab) -->
+                    <div id="translation_models" class="model-list" style="display: none;">
+                        <!-- Translation Models Section -->
+                        <div style="margin-bottom: 15px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <h5 style="margin: 0; color: var(--text-primary);">🌐 Translation Models (NLLB &amp; MADLAD)</h5>
+                                <button class="model-btn" onclick="refreshNLLBModels()" style="background: var(--success-solid); padding: 5px 10px; font-size: 0.8em;">🔄 Check for Updates</button>
+                            </div>
+                            <div id="nllb_models_list" aria-live="polite" aria-label="Translation model list">
+                                <div class="model-item model-item--success">
+                                    <div class="model-info">
+                                        <div class="model-name" style="color: var(--text-secondary);">Loading translation models...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- GGUF models for LLM translation. A GGUF repo publishes a
+                             dozen quantisations of one model, so this picks a single
+                             file rather than downloading the whole repo. -->
+                        <div style="margin-bottom: 15px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <h5 style="margin: 0; color: var(--text-primary);">🧠 LLM Translation Models (GGUF)</h5>
+                            </div>
+                            <small style="color: var(--text-secondary); display: block; margin-bottom: 10px;">
+                                An instruction model can be told the domain — "render biblical terminology
+                                as English Bibles do" — which fixes errors no decoding parameter reaches.
+                                Runs in-process with no server or extra port. Select one in
+                                <a href="/translation" style="color: var(--accent);">Translation Settings</a>.
+                            </small>
+
+                            <div id="gguf_runtime_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                                <small style="color: #ffcc00;">
+                                    <strong>llama-cpp-python is not installed.</strong> You can still download a
+                                    model here, but running it in-process needs this package.
+                                    Without it, LLM translation falls back to the NMT model.
+                                </small>
+                                <div style="margin-top: 8px;">
+                                    <button type="button" id="gguf_runtime_install_btn" class="btn btn-primary" onclick="installGgufRuntime()">
+                                        <i class="fas fa-download"></i> Download &amp; install
+                                    </button>
+                                    <small id="gguf_runtime_install_msg" style="margin-left: 8px;"></small>
+                                </div>
+                            </div>
+
+                            <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+                                <input type="text" id="gguf_repo_input" placeholder="ggml-org/gemma-3-4b-it-GGUF"
+                                       style="flex: 1 1 260px; min-width: 0;" list="gguf_repo_suggestions">
+                                <datalist id="gguf_repo_suggestions">
+                                    <!-- Sizes are the Q4_K_M quantisation, the one worth
+                                         downloading in almost every case. Every entry here
+                                         is an INSTRUCTION model: a reasoning model reasons
+                                         into the reply, which the caption validator rejects,
+                                         so it is slower and worse than the model it replaced.
+                                         Repos verified to exist and publish Q4_K_M. -->
+                                    <option value="bartowski/Llama-3.2-3B-Instruct-GGUF">Llama 3.2 3B Instruct — ~2.0 GB, smallest useful option</option>
+                                    <option value="ggml-org/gemma-3-4b-it-GGUF">Gemma 3 4B Instruct — ~2.3 GB, fast, good terminology</option>
+                                    <option value="bartowski/Qwen2.5-7B-Instruct-GGUF">Qwen2.5 7B Instruct — ~4.4 GB, stronger</option>
+                                    <option value="bartowski/Ministral-8B-Instruct-2410-GGUF">Ministral 8B Instruct — ~4.6 GB</option>
+                                    <option value="bartowski/aya-expanse-8b-GGUF">Aya Expanse 8B — ~4.7 GB, built for multilingual work</option>
+                                    <option value="ggml-org/gemma-3-12b-it-GGUF">Gemma 3 12B Instruct — ~6.8 GB, needs ~11 GB free RAM</option>
+                                    <option value="unsloth/gemma-4-12B-it-GGUF">Gemma 4 12B Instruct — ~7.1 GB, the Gemma 3 12B successor</option>
+                                    <option value="bartowski/Qwen2.5-14B-Instruct-GGUF">Qwen2.5 14B Instruct — ~8.4 GB, needs ~13 GB free RAM</option>
+                                    <!-- Translation-specialised, and a different kind of
+                                         model: TranslateGemma reads four fields and no
+                                         instructions, so selecting one turns the system
+                                         prompt off. Better raw translation, no terminology
+                                         tuning — the trade is stated on the Translation
+                                         page, where the style is chosen. -->
+                                    <option value="mradermacher/translategemma-4b-it-GGUF">TranslateGemma 4B — ~2.5 GB, translation-only: no system prompt</option>
+                                    <option value="mradermacher/translategemma-12b-it-GGUF">TranslateGemma 12B — ~7.3 GB, translation-only: no system prompt</option>
+                                </datalist>
+                                <button class="model-btn" onclick="loadGgufRepoFiles()" style="background: var(--accent); padding: 5px 10px; font-size: 0.8em;">Browse Quantisations</button>
+                            </div>
+                            <div id="gguf_files_list" aria-live="polite" aria-label="GGUF quantisation list"></div>
+                        </div>
+
+                    </div>
+
+                    <!-- TTS Models (separate tab) -->
+                    <div id="tts_models" class="model-list" style="display: none;">
+                        <!-- TTS Models Section (Piper - local/offline) -->
+                        <div style="margin-bottom: 15px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <h5 style="margin: 0; color: var(--text-primary);">🔊 Text-to-Speech Models (Piper - Local)</h5>
+                                <button class="model-btn" onclick="loadTTSModels(true)" style="background: var(--accent); padding: 5px 10px; font-size: 0.8em;">🔄 Refresh</button>
+                            </div>
+                            <small style="color: var(--text-secondary); display: block; margin-bottom: 10px;">
+                                Piper models run locally/offline. Edge TTS (cloud) requires no downloads.
+                                Configure TTS backend in <a href="/translation" style="color: var(--accent);">Translation Settings</a>.
+                            </small>
+                            <div id="tts_models_list" aria-live="polite" aria-label="Piper TTS model list">
+                                <div class="model-item model-item--accent">
+                                    <div class="model-info">
+                                        <div class="model-name" style="color: var(--text-secondary);">Loading Piper models...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Audio Detection Models (separate tab) -->
+                    <div id="audio_detection_models" class="model-list" style="display: none;">
+                        <!-- Voice Activity Detection (VAD) Section -->
+                        <div style="margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid var(--border);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <h5 style="margin: 0; color: var(--text-primary);">🎤 Voice Activity Detection (VAD)</h5>
+                            </div>
+                            <div id="silero_vad_status" aria-live="polite" aria-label="Silero VAD status">
+                                <div class="model-item model-item--success">
+                                    <div class="model-info">
+                                        <div class="model-name" style="color: var(--text-secondary);">Checking VAD status...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Music / Speech Detection (PANNs) Section -->
+                        <div style="margin-bottom: 15px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                                <h5 style="margin: 0; color: var(--text-primary);">🎵 Music / Speech Detection (PANNs)</h5>
+                            </div>
+                            <div id="panns_status" aria-live="polite" aria-label="PANNs status">
+                                <div class="model-item model-item--success">
+                                    <div class="model-info">
+                                        <div class="model-name" style="color: var(--text-secondary);">Checking PANNs status...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Add Models (upload + HuggingFace) -->
+                    <div id="add_models" class="model-list" style="display: none;">
+                        <!-- Upload Section -->
+                        <div class="model-item model-item--header">
+                            <div class="model-info" style="flex: 1;">
+                                <div class="model-name" style="color: var(--accent);">📤 Upload Local Model</div>
+                                <div class="model-details">Upload model files from your computer</div>
+                            </div>
+                            <div class="model-actions">
+                                <button class="model-btn" style="background: var(--accent);" onclick="openUploadModal()">Upload</button>
+                            </div>
+                        </div>
+
+                        <!-- HuggingFace Download Section -->
+                        <div class="model-item model-item--header">
+                            <div class="model-info" style="flex: 1;">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="custom_hf_model_id" style="font-weight: 600; color: var(--text-primary); margin-bottom: 5px;">🤗 Download from HuggingFace</label>
+                                    <input type="text" id="custom_hf_model_id" placeholder="e.g., openai/whisper-large-v3" style="width: 100%; padding: 8px; border: 2px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.9em;">
+                                </div>
+                            </div>
+                            <div class="model-actions" style="align-self: flex-end;">
+                                <button class="model-btn download" onclick="downloadCustomHuggingFaceModel()">Download</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Downloaded Models (separate tab) -->
+                    <div id="my_downloaded_models" class="model-list" style="display: none;">
+                        <div id="downloaded_models_list">
+                            <div class="model-item">
+                                <div class="model-info">
+                                    <div class="model-name">No models found</div>
+                                    <div class="model-details">Download or upload models from the Add Models tab</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="warning-box">
+                    ⚠️ <strong>Important:</strong> After changing model configurations, you may need to restart the application for changes to take effect, especially when switching between model types.
+                </div>
+
+            </div>
+
+    <!-- Upload Local Model Modal -->
+    <div id="uploadModal" class="download-modal" role="dialog" aria-modal="true" aria-labelledby="uploadModal-title">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="uploadModal-title">📤 Upload Local Model</h3>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="upload_model_name">Model Name</label>
+                    <input type="text" id="upload_model_name" placeholder="e.g., my-custom-whisper">
+                    <small>Enter a name for this model (will create a folder with this name)</small>
+                </div>
+                <fieldset class="form-group" style="border: none; padding: 0; margin: 0;">
+                    <legend style="font-size: 1em; font-weight: normal; color: var(--text-primary); padding: 0; margin-bottom: 8px;">Upload Method</legend>
+                    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                        <label style="display: flex; align-items: center; gap: 5px; cursor: pointer;">
+                            <input type="radio" name="upload_method" value="files" checked onchange="updateUploadMethod()">
+                            <span>Select Files</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 5px; cursor: pointer;">
+                            <input type="radio" name="upload_method" value="folder" onchange="updateUploadMethod()">
+                            <span>Select Folder</span>
+                        </label>
+                    </div>
+                </fieldset>
+                <div class="form-group">
+                    <label for="upload_model_files">Model Files</label>
+                    <input type="file" id="upload_model_files" multiple style="padding: 8px; border: 2px dashed var(--accent); cursor: pointer;">
+                    <small id="upload_files_hint">Select all model files (config.json, model weights, tokenizer files, etc.)</small>
+                </div>
+                <div class="info-box">
+                    💡 <strong>Tip:</strong> Include all required files: config.json, model weights (pytorch_model.bin, model.safetensors), tokenizer files (tokenizer.json, vocab files), and any other configuration files. The files will be uploaded to the models directory.
+                </div>
+                <div id="upload_progress" style="display: none; margin-top: 15px;">
+                    <div style="background: var(--overlay-active); border-radius: 10px; height: 20px; overflow: hidden;">
+                        <div id="upload_progress_bar" style="background: var(--success); height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.3s;"></div>
+                    </div>
+                    <div id="upload_status" style="margin-top: 8px; font-size: 0.85em; color: var(--text-muted);"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="model-btn" onclick="closeUploadModal()" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-secondary);">Cancel</button>
+                <button class="model-btn" id="upload_btn" style="background: var(--accent); color: var(--text-primary);" onclick="confirmUpload()">Upload</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Same floating pill the other settings pages use; styles live in base.html -->
+    <div id="unsaved-bar" class="unsaved-bar" role="status" aria-live="polite">
+        <div class="unsaved-bar-inner">
+            <span class="unsaved-dot" aria-hidden="true"></span>
+            <span class="unsaved-label">Unsaved changes</span>
+            <button onclick="saveModelManager()" class="btn-save unsaved-save">Save</button>
+        </div>
+    </div>

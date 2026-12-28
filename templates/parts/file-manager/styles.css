@@ -1,0 +1,412 @@
+        .main-content {
+            padding: 20px;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .breadcrumb {
+            flex: 1;
+            min-width: 300px;
+            background: var(--bg-card);
+            padding: 10px 15px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            font-family: monospace;
+            font-size: 0.9em;
+            overflow-x: auto;
+            white-space: nowrap;
+            color: var(--text-primary);
+        }
+
+        .breadcrumb-part {
+            cursor: pointer;
+            color: var(--accent);
+            transition: color 0.2s;
+        }
+
+        .breadcrumb-part:hover {
+            color: var(--accent-hover);
+            text-decoration: underline;
+        }
+
+        .toolbar-buttons {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        #fileTableContainer {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .file-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+            min-width: 500px;
+        }
+
+        .file-table th {
+            background: var(--bg-elevated);
+            padding: 12px 15px;
+            text-align: left;
+            font-weight: 600;
+            color: var(--text-primary);
+            border-bottom: 2px solid var(--border);
+        }
+
+        .file-table td {
+            padding: 12px 15px;
+            border-bottom: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .file-table tr:hover {
+            background: var(--bg-elevated);
+        }
+
+        .file-icon {
+            font-size: 1.2em;
+            margin-right: 8px;
+        }
+
+        .folder-icon {
+            color: var(--warning);
+        }
+
+        .file-icon-default {
+            color: var(--text-secondary);
+        }
+
+        .file-name {
+            cursor: pointer;
+            color: var(--text-primary);
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .file-name:hover {
+            color: var(--accent);
+        }
+
+        .file-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .action-btn {
+            padding: 4px 10px;
+            font-size: 0.85em;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+        }
+
+        .action-rename {
+            background: var(--accent);
+            color: white;
+        }
+
+        .action-rename:hover {
+            background: var(--accent-hover);
+        }
+
+        .action-delete {
+            background: var(--danger-solid);
+            color: white;
+        }
+
+        .action-delete:hover {
+            background: #e53e3e;
+        }
+
+        .action-download {
+            background: var(--info);
+            color: white;
+        }
+
+        .action-download:hover {
+            background: #3182ce;
+        }
+
+        .action-preview {
+            background: var(--accent);
+            color: white;
+        }
+
+        .action-preview:hover {
+            background: var(--accent-hover);
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-secondary);
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            padding: 25px;
+            border-radius: var(--radius-md);
+            max-width: 500px;
+            width: 90%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-header {
+            font-size: 1.3em;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+        }
+
+        .modal-body {
+            margin-bottom: 20px;
+        }
+
+        .modal-footer {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+        }
+
+        .checkbox-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+
+        .checkbox-container input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+
+        .checkbox-container label {
+            cursor: pointer;
+            user-select: none;
+            color: var(--text-primary);
+        }
+
+        .filter-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+
+        .filter-bar label {
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+
+        .select-cell {
+            width: 34px;
+            text-align: center;
+        }
+
+        .select-cell input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        .file-table tr.row-selected td {
+            background: rgba(41, 121, 255, 0.10);
+        }
+
+        .filter-bar select {
+            /* base.html styles select { width: 100% } — keep these compact and inline */
+            width: auto;
+            max-width: 240px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 6px 10px;
+            cursor: pointer;
+        }
+
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            border-radius: var(--radius-sm);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            z-index: 2000;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .notification.success {
+            background: var(--success-solid);
+            color: white;
+        }
+
+        .notification.error {
+            background: var(--danger-solid);
+            color: white;
+        }
+
+        .up-button {
+            background: var(--text-secondary);
+            color: white;
+        }
+
+        .up-button:hover {
+            background: #718096;
+        }
+
+        .preview-modal-content {
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            padding: 25px;
+            border-radius: var(--radius-md);
+            max-width: 90%;
+            max-height: 90%;
+            width: auto;
+            height: auto;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            overflow: auto;
+        }
+
+        .preview-content {
+            margin-top: 15px;
+            max-height: 70vh;
+            overflow: auto;
+        }
+
+        .preview-content img,
+        .preview-content video,
+        .preview-content audio {
+            max-width: 100%;
+            max-height: 70vh;
+            display: block;
+            margin: 0 auto;
+        }
+        /* Audio has no intrinsic width, so the auto-sized modal collapses around
+           the small player. Give it a target width (clamped to the viewport) so
+           the preview is comfortably wide. */
+        .preview-content audio {
+            width: 100%;
+            min-width: min(700px, 85vw);
+        }
+
+        .preview-content pre {
+            background: var(--bg-card);
+            padding: 15px;
+            border-radius: var(--radius-sm);
+            overflow-x: auto;
+            color: var(--text-primary);
+            font-family: monospace;
+            font-size: 0.9em;
+        }
+
+        .preview-content iframe {
+            width: 100%;
+            height: 70vh;
+            border: none;
+        }
+
+        /* Live "running" indicator for the file mover */
+        .fm-running-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+            margin-right: 4px;
+            vertical-align: middle;
+            animation: fmPulse 1s ease-in-out infinite;
+        }
+        @keyframes fmPulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.3; transform: scale(0.6); }
+        }
+
+        /* Responsive file mover layout */
+        @media (max-width: 768px) {
+            #fileMoverForm {
+                grid-template-columns: 1fr !important;
+            }
+            .file-mover-right {
+                grid-column: 1 !important;
+            }
+
+            .file-table th,
+            .file-table td {
+                padding: 8px 10px;
+            }
+
+            .file-actions {
+                flex-wrap: wrap;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .file-table th,
+            .file-table td {
+                padding: 6px 8px;
+                font-size: 0.85em;
+            }
+
+            /* Hide Modified column on very small screens */
+            .file-table th:nth-child(3),
+            .file-table td:nth-child(3) {
+                display: none;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .notification {
+                animation: none;
+            }
+            .fm-running-dot {
+                animation: none;
+                opacity: 0.7;
+            }
+        }

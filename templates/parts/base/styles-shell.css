@@ -1,0 +1,174 @@
+        :root {
+            color-scheme: dark;
+            /* Surfaces */
+            --bg-deep: #0D0E11;
+            --bg-base: #0D0E11;
+            --bg-side: #111318;
+            --bg-elevated: #1A1D24;
+            --bg-card: #16181E;
+            --bg-input: #0F1115;
+            --surface-2: #1E2129;
+            --inset: #0F1115;
+            --track: #353A46;
+
+            /* Text */
+            --text-primary: #ECEEF3;
+            --text-secondary: #A3AAB7;
+            --text-muted: #848B99;
+
+            /* Accent */
+            --accent: #5B5EF0;
+            --accent-hover: #7073FF;
+            --accent-text: #AEB0FF;
+            --accent-glow: rgba(112, 115, 255, 0.25);
+            --accent-subtle: rgba(112, 115, 255, 0.12);
+
+            /* Status */
+            --success: #3DD68C;
+            --success-bg: rgba(61, 214, 140, 0.12);
+            --warning: #F2B042;
+            --warning-bg: rgba(242, 176, 66, 0.12);
+            --danger: #F87171;
+            --danger-solid: #D93A3A;
+            --danger-solid-hover: #C02F2F;
+            --success-solid: #178A5A;
+            --success-solid-hover: #11724A;
+            --warning-solid: #F2B042;
+            --danger-bg: rgba(248, 113, 113, 0.13);
+            --info: #6EA8FF;
+            --info-bg: rgba(110, 168, 255, 0.12);
+
+            /* Borders & overlays */
+            --border: #272B34;
+            --border-hover: #3A3F4A;
+            --border-subtle: #1E2129;
+            --overlay-hover: rgba(255, 255, 255, 0.05);
+            --overlay-active: rgba(255, 255, 255, 0.10);
+            --glass-blur: 12px;
+
+            /* Chrome surfaces */
+            --bg-header: #111318;
+            --bg-float: #16181E;
+            --bg-select: #16181E;
+
+            /* Radius */
+            --radius-sm: 8px;
+            --radius-md: 10px;
+            --radius-lg: 14px;
+
+            /* Easing */
+            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+            /* Type */
+            --font-sans: 'Geist', 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            --fs-2xs: 0.6875rem;   /* 11px — tiny badges */
+            --fs-xs:  0.75rem;     /* 12px — captions, callout text */
+            --fs-sm:  0.8125rem;   /* 13px — labels, nav, inputs, buttons */
+            --fs-base: 0.875rem;   /* 14px — body, card text */
+            --fs-md:  0.9375rem;   /* 15px — panel/card headings */
+            --fs-lg:  1.625rem;    /* 26px — page title */
+        }
+
+        /* Light theme — same layout, cool greys, white cards, deeper status
+           colours for contrast on white. */
+        :root[data-theme="light"] {
+            color-scheme: light;
+            --bg-deep: #F4F5F7;
+            --bg-base: #F4F5F7;
+            --bg-side: #FBFBFC;
+            --bg-elevated: #F2F3F6;
+            --bg-card: #FFFFFF;
+            --bg-input: #FFFFFF;
+            --surface-2: #F2F3F6;
+            --inset: #F7F8FA;
+            --track: #D3D6DD;
+
+            --text-primary: #14161B;
+            --text-secondary: #555B68;
+            --text-muted: #676D7B;
+
+            --accent: #4F46E5;
+            --accent-hover: #4338CA;
+            --accent-text: #4338CA;
+            --accent-glow: rgba(79, 70, 229, 0.25);
+            --accent-subtle: #EFEFFE;
+
+            --success: #0B7A50;
+            --success-bg: rgba(18, 160, 106, 0.12);
+            --warning: #8F5600;
+            --warning-bg: rgba(217, 138, 0, 0.14);
+            --danger: #B42323;
+            --danger-solid: #D13434;
+            --danger-solid-hover: #B52A2A;
+            --success-solid: #12A06A;
+            --success-solid-hover: #0B7A50;
+            --warning-solid: #D98A00;
+            --danger-bg: #FDECEC;
+            --info: #2563EB;
+            --info-bg: rgba(59, 130, 246, 0.12);
+
+            --border: #E2E4E9;
+            --border-hover: #C9CDD5;
+            --border-subtle: #ECEEF1;
+            --overlay-hover: rgba(0, 0, 0, 0.05);
+            --overlay-active: rgba(0, 0, 0, 0.10);
+
+            --bg-header: #FBFBFC;
+            --bg-float: #FFFFFF;
+            --bg-select: #FFFFFF;
+        }
+
+        /* No-JS fallback: honour the OS preference when no explicit choice is set.
+           The head script normally stamps data-theme before paint. */
+        @media (prefers-color-scheme: light) {
+            :root:not([data-theme="dark"]) {
+                color-scheme: light;
+                --bg-deep: #F4F5F7; --bg-base: #F4F5F7; --bg-side: #FBFBFC; --bg-elevated: #F2F3F6;
+                --bg-card: #FFFFFF; --bg-input: #FFFFFF; --surface-2: #F2F3F6; --inset: #F7F8FA; --track: #D3D6DD;
+                --text-primary: #14161B; --text-secondary: #555B68; --text-muted: #676D7B;
+                --accent: #4F46E5; --accent-hover: #4338CA; --accent-text: #4338CA; --accent-subtle: #EFEFFE;
+                --success: #0B7A50; --warning: #8F5600; --danger: #B42323; --danger-solid: #D13434; --danger-solid-hover: #B52A2A; --success-solid: #12A06A; --success-solid-hover: #0B7A50; --warning-solid: #D98A00; --info: #2563EB;
+                --success-bg: rgba(18, 160, 106, 0.12); --warning-bg: rgba(217, 138, 0, 0.14); --danger-bg: #FDECEC;
+                --border: #E2E4E9; --border-hover: #C9CDD5; --border-subtle: #ECEEF1;
+                --overlay-hover: rgba(0, 0, 0, 0.05); --overlay-active: rgba(0, 0, 0, 0.10);
+                --bg-header: #FBFBFC; --bg-float: #FFFFFF; --bg-select: #FFFFFF;
+            }
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            font-size: 1rem;
+            font-kerning: normal;
+            font-optical-sizing: auto;
+            background: var(--bg-deep);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Skip to content - accessibility */
+        .skip-link {
+            position: absolute;
+            top: -40px;
+            left: 0;
+            background: var(--accent);
+            color: #fff;
+            padding: 8px 16px;
+            z-index: 1000;
+            font-size: var(--fs-sm);
+            font-weight: 600;
+            border-radius: 0 0 var(--radius-sm) 0;
+            transition: top 0.2s var(--ease-out);
+        }
+        .skip-link:focus-visible {
+            top: 0;
+        }
