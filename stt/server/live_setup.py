@@ -346,6 +346,7 @@ def open_live_audio(worker, run):
             srv.transcription_state["running"] = False
             srv.transcription_state["status"] = "error"
             srv.transcription_state["error"] = error_msg
+            worker.end_reason = error_msg  # or closing the session would clear it
             srv.transcription_state["message"] = "Audio initialization failed"
         # Clear the worker-local run flag too, so the outer loop
         # parks in its idle branch instead of re-entering main()
@@ -446,6 +447,7 @@ def load_live_models(worker, run):
             srv.transcription_state["running"] = False
             srv.transcription_state["status"] = "error"
             srv.transcription_state["error"] = error_msg
+            worker.end_reason = error_msg  # or closing the session would clear it
             srv.transcription_state["message"] = "Model loading failed"
 
         # Cleanup audio source if it was initialized. This is the path
@@ -555,6 +557,7 @@ def open_live_session(worker, run):
             srv.transcription_state["running"] = False
             srv.transcription_state["status"] = "error"
             srv.transcription_state["error"] = error_msg
+            worker.end_reason = error_msg  # or closing the session would clear it
             srv.transcription_state["message"] = "Database initialization failed"
 
         # Cleanup resources
