@@ -85,3 +85,23 @@ def test_every_part_is_listed():
     text = (REPO / "stt" / "server" / "__init__.py").read_text(encoding="utf-8")
     for path in PARTS:
         assert text.count(f"    {path.stem},\n") == 2, f"{path.stem} is missing from stt/server/__init__.py"
+
+
+@pytest.mark.parametrize("holder", ["run", "worker"])
+def test_every_live_session_value_is_set_somewhere(holder):
+    """The live loop's stages share values as ``run.x`` and ``worker.x``; a typo would be a new one."""
+    read, written = set(), set()
+    for path in PARTS:
+        if not path.stem.startswith("live_"):
+            continue
+        for n in ast.walk(_tree(path)):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == holder:
+                (written if isinstance(n.ctx, ast.Store) else read).add(n.attr)
+    assert read and read <= written, sorted(read - written)
+
+
+def test_a_live_value_that_was_never_set_is_a_name_error():
+    """Closing a session that failed to start catches NameError, as it did when these were variables."""
+    from stt.server.live_worker import LiveValues
+    with pytest.raises(NameError):
+        _ = LiveValues().pending_remainder
