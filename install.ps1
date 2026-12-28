@@ -111,8 +111,31 @@ function Install-Uv {
         return
     }
 
-    Print-Status "Downloading uv installer..."
-    Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+    # One named release, checked before it is used. The zip rather than uv's own
+    # PowerShell installer, which does not check what it downloads.
+    # Change these together with stt/uv_release.py.
+    $uvVersion = "0.14.0"
+    $uvSha256 = @{
+        "x86_64"  = "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"
+        "aarch64" = "8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404"
+    }
+    $arch = if ("$env:PROCESSOR_ARCHITECTURE $env:PROCESSOR_ARCHITEW6432" -match "ARM64") { "aarch64" } else { "x86_64" }
+    $zipName = "uv-$arch-pc-windows-msvc.zip"
+    $uvTemp = Join-Path ([IO.Path]::GetTempPath()) ("stt-uv-" + [Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $uvTemp | Out-Null
+    try {
+        Print-Status "Downloading uv $uvVersion..."
+        # Older Windows still offers TLS 1.0 by default, which GitHub refuses.
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+        $zip = Join-Path $uvTemp $zipName
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/$zipName" -OutFile $zip
+        if ((Get-FileHash -Algorithm SHA256 -Path $zip).Hash -ne $uvSha256[$arch]) {
+            throw "The uv download is not the file uv $uvVersion was released with, so it was not used."
+        }
+        Expand-Archive -Path $zip -DestinationPath (Join-Path $env:USERPROFILE ".local\bin") -Force
+    } finally {
+        Remove-Item -Recurse -Force $uvTemp -ErrorAction SilentlyContinue
+    }
     Refresh-Path
 
     # Also check common install location

@@ -90,6 +90,7 @@ _adopt_own_stt_package()
 
 try:
     from stt import fd_limit as _fd_limit
+    from stt import uv_release as _uv_release
     from stt import win_job as _win_job
     from stt.crash_reports import redact_home_paths, scrub_event
     from stt.wheel_policy import only_binary_args
@@ -103,6 +104,7 @@ except ImportError:  # pragma: no cover - depends on how the process was started
     # crash_reports is stdlib-only, which is what lets the bootstrapper use it.
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from stt import fd_limit as _fd_limit
+    from stt import uv_release as _uv_release
     from stt import win_job as _win_job
     from stt.crash_reports import redact_home_paths, scrub_event
     from stt.wheel_policy import only_binary_args
@@ -1519,39 +1521,41 @@ class Provisioner:
             self._uv = uv
             self.log(f"  uv present: {uv}")
             return
-        self.log("  downloading uv installer...")
-        if IS_WINDOWS:
-            # Force TLS 1.2 — PowerShell on stock Windows may still default to
-            # TLS 1.0, which astral.sh rejects (observed in the field).
-            ps = ("$ErrorActionPreference='Stop';"
-                  "[Net.ServicePointManager]::SecurityProtocol="
-                  "[Net.ServicePointManager]::SecurityProtocol -bor 3072;"
-                  "irm https://astral.sh/uv/install.ps1 | iex")
-            code = self._run(["powershell", "-NoProfile", "-Command", ps],
-                             desc="install uv (astral.sh)", check=False)
-            if code != 0 or not _which("uv"):
-                # Installer script blocked (proxy/AV/TLS)? Fetch the official
-                # zip directly over our certifi-backed urllib instead.
-                self.log("  installer script failed; downloading uv zip from GitHub...")
-                arch = "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
-                url = f"https://github.com/astral-sh/uv/releases/latest/download/uv-{arch}-pc-windows-msvc.zip"
+        self.log(f"  downloading uv {_uv_release.VERSION}...")
+        # A private folder: the file is checked and then run, so nobody else may
+        # be able to replace it in between.
+        folder = tempfile.mkdtemp(prefix="stt-uv-")
+        try:
+            if IS_WINDOWS:
+                # The zip, over our certifi-backed urllib, rather than the
+                # PowerShell installer: that one checks nothing it downloads, and
+                # AppLocker, antivirus and TLS 1.0 defaults have all blocked it.
+                name = _uv_release.windows_zip(platform.machine())
+                tmp = os.path.join(folder, name)
+                self._download_file(_uv_release.zip_url(name), tmp)
+                self._verify_uv(tmp, name)
                 dest_dir = os.path.join(os.path.expanduser("~"), ".local", "bin")
                 os.makedirs(dest_dir, exist_ok=True)
-                tmp = os.path.join(tempfile.gettempdir(), "uv-windows.zip")
-                self._download_file(url, tmp)
                 with zipfile.ZipFile(tmp) as zf:
                     zf.extractall(dest_dir)
-                os.remove(tmp)
-        else:
-            script = self._download_text("https://astral.sh/uv/install.sh")
-            tmp = os.path.join(tempfile.gettempdir(), "uv-install.sh")
-            with open(tmp, "w") as f:
-                f.write(script)
-            self._run(["sh", tmp], desc="install uv (astral.sh)")
+            else:
+                tmp = os.path.join(folder, _uv_release.INSTALLER)
+                self._download_file(_uv_release.installer_url(), tmp)
+                self._verify_uv(tmp, _uv_release.INSTALLER)
+                self._run(["sh", tmp], desc=f"install uv {_uv_release.VERSION}",
+                          extra_env=_uv_release.checksum_env(folder, _augmented_path()))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
         self._uv = _which("uv")
         if not self._uv:
             raise ProvisionError("uv installation did not put 'uv' on PATH")
         self.log(f"  uv installed: {self._uv}")
+
+    def _verify_uv(self, path, name):
+        try:
+            _uv_release.verify(path, name)
+        except ValueError as e:
+            raise ProvisionError(str(e)) from e
 
     def _step_python(self):
         # uv-managed Python removes any dependency on a system Python.

@@ -237,6 +237,7 @@ Two failure modes to know before enabling it on a machine you won't be watching:
 ## Privacy & Telemetry
 
 - **Error reporting (Sentry)** - Crash reports, logs, and performance traces are sent to Sentry to help improve STT. Reports carry the error and its stack trace, the STT version, and OS/Python/CPU details. They deliberately carry **no** transcription or translation text, no audio, no request bodies, no frame locals, no IP addresses or headers, and no hostname — request data is stripped before send and PII is off by default (`sentry_send_pii_optin`). Disable entirely via the toggle on `/server-settings` or set `sentry_enabled: false` in `config/config.json` (applies on restart) — crash dumps are then kept locally in `logs/crashes/` only.
+- **Public link (Cloudflare Tunnel)** - Off unless you start it, or start a remote-help session. While it is on, traffic through the link passes through Cloudflare, which decrypts it to pass it on and so could see anything sent that way, including captions and the server password. Devices on your own network do not go through it.
 
 ## Tech Stack
 

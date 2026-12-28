@@ -186,7 +186,30 @@ install_uv() {
         return
     fi
 
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    # One named release, checked before it runs. The script carries the checksum of
+    # everything it then downloads. Change both values together with stt/uv_release.py.
+    local UV_VERSION="0.14.0"
+    local UV_INSTALLER_SHA256="1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3"
+    local tmp actual
+    tmp="$(mktemp -d)"
+    if ! curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" -o "$tmp/uv-installer.sh"; then
+        rm -rf "$tmp"
+        print_error "Could not download uv. Check the network connection and run this again."
+        exit 1
+    fi
+    if ! command -v sha256sum &> /dev/null && command -v shasum &> /dev/null; then
+        # macOS 12 to 14 has only shasum, and without sha256sum uv's script skips its checks
+        printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' > "$tmp/sha256sum"
+        chmod +x "$tmp/sha256sum"
+    fi
+    actual="$(PATH="$tmp:$PATH" sha256sum "$tmp/uv-installer.sh" | cut -d' ' -f1)" || true
+    if [ "$actual" != "$UV_INSTALLER_SHA256" ]; then
+        rm -rf "$tmp"
+        print_error "The uv download is not the file uv $UV_VERSION was released with, so it was not run."
+        exit 1
+    fi
+    PATH="$tmp:$PATH" sh "$tmp/uv-installer.sh" || true
+    rm -rf "$tmp"
 
     # Add uv to PATH for current session
     export PATH="$HOME/.local/bin:$PATH"

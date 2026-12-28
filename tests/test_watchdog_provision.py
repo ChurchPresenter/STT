@@ -13,9 +13,11 @@ asked to run.
 import io
 import os
 
+import zipfile
+import hashlib
 import pytest
 
-from stt import watchdog
+from stt import uv_release, watchdog
 
 
 def make_provisioner(monkeypatch, *, which=None, run_codes=None, downloads=None):
@@ -65,87 +67,65 @@ class TestUvAlreadyPresent:
             "the path matters when several uv installs exist")
 
 
-class TestUvInstallOnPosix:
-    @pytest.fixture(autouse=True)
-    def posix(self, monkeypatch):
-        monkeypatch.setattr(watchdog, "IS_WINDOWS", False)
+class TestUvInstall:
+    """One named release, checked before anything in it runs."""
 
-    def test_the_install_script_is_fetched_and_run(self, monkeypatch):
-        # absent at the first probe, present after installing
-        p = make_provisioner(monkeypatch, which=[None, "/root/.local/bin/uv"])
+    @pytest.fixture
+    def install(self, monkeypatch, tmp_path):
+        def go(windows, *, good=True, which=(None, "/x/uv"), machine="AMD64"):
+            monkeypatch.setattr(watchdog, "IS_WINDOWS", windows)
+            monkeypatch.setattr(watchdog.platform, "machine", lambda: machine)
+            monkeypatch.setenv("HOME", str(tmp_path))
+            monkeypatch.setenv("USERPROFILE", str(tmp_path))
+            p = make_provisioner(monkeypatch, which=list(which))
+            blob = io.BytesIO()
+            with zipfile.ZipFile(blob, "w") as zf:
+                zf.writestr("uv.exe", "uv")
+
+            def download(url, dest):
+                p.downloaded.append(("file", url, dest))
+                with open(dest, "wb") as f:
+                    f.write(blob.getvalue())
+
+            p._download_file = download
+            p._run = lambda cmd, **kw: p.runs.append(list(cmd)) or 0
+            digest = hashlib.sha256(blob.getvalue()).hexdigest() if good else "0" * 64
+            monkeypatch.setattr(uv_release, "SHA256", dict.fromkeys(uv_release.SHA256, digest))
+            return p
+        return go
+
+    def test_the_checked_script_is_run_and_cleaned_up(self, install):
+        p = install(False)
         p._step_uv()
-        assert ("text", "https://astral.sh/uv/install.sh", None) in p.downloaded
-        assert any(cmd[0] == "sh" for cmd in p.runs), "the downloaded script is executed"
-        assert p._uv == "/root/.local/bin/uv"
+        assert p.runs == [["sh", p.downloaded[0][2]]] and p._uv == "/x/uv"
+        assert not os.path.exists(os.path.dirname(p.downloaded[0][2]))
 
-    def test_an_install_that_leaves_no_uv_on_path_is_an_error(self, monkeypatch):
-        """Silence here would fail later, during the first real dependency install."""
-        p = make_provisioner(monkeypatch, which=[None, None])
-        with pytest.raises(watchdog.ProvisionError, match="did not put 'uv' on PATH"):
+    @pytest.mark.parametrize("windows", [True, False])
+    def test_an_altered_download_is_never_used(self, install, windows, tmp_path):
+        p = install(windows, good=False)
+        with pytest.raises(watchdog.ProvisionError, match="was not used"):
             p._step_uv()
+        assert p.runs == [] and len(p.downloaded) == 1, "and nothing else is tried"
+        assert not (tmp_path / ".local" / "bin" / "uv.exe").exists()
+        assert not os.path.exists(os.path.dirname(p.downloaded[0][2]))
 
-    def test_windows_powershell_is_not_used_on_posix(self, monkeypatch):
-        p = make_provisioner(monkeypatch, which=[None, "/usr/bin/uv"])
+    def test_windows_unpacks_the_checked_zip_without_powershell(self, install, tmp_path):
+        p = install(True)
         p._step_uv()
-        assert not any("powershell" in c[0] for c in p.runs)
-
-
-class TestUvInstallOnWindows:
-    @pytest.fixture(autouse=True)
-    def windows(self, monkeypatch):
-        monkeypatch.setattr(watchdog, "IS_WINDOWS", True)
-
-    def test_the_powershell_installer_runs_first(self, monkeypatch):
-        p = make_provisioner(monkeypatch, which=[None, "C:/uv.exe", "C:/uv.exe"])
-        p._step_uv()
-        assert p.runs and p.runs[0][0] == "powershell"
-        assert p.downloaded == [], "the zip fallback is only for a failed installer"
-
-    def test_tls_1_2_is_forced_in_the_installer_command(self, monkeypatch):
-        """Stock PowerShell may still default to TLS 1.0, which astral.sh rejects."""
-        p = make_provisioner(monkeypatch, which=[None, "C:/uv.exe", "C:/uv.exe"])
-        p._step_uv()
-        assert any("3072" in part for part in p.runs[0]), (
-            "3072 is the SecurityProtocol bit for TLS 1.2")
-
-    def test_a_blocked_installer_falls_back_to_the_github_zip(self, monkeypatch):
-        # PowerShell "succeeds" but uv is still not on PATH: proxy or AV ate it.
-        p = make_provisioner(monkeypatch, which=[None, None, "C:/uv.exe", "C:/uv.exe"])
-        monkeypatch.setattr(watchdog.zipfile, "ZipFile", _FakeZip)
-        monkeypatch.setattr(watchdog.os, "remove", lambda path: None)
-        p._step_uv()
-        kinds = [d[0] for d in p.downloaded]
-        assert "file" in kinds, "the zip is fetched over the certifi-backed downloader"
-        assert any(".zip" in d[1] for d in p.downloaded)
+        assert p.runs == [] and (tmp_path / ".local" / "bin" / "uv.exe").read_text() == "uv"
 
     @pytest.mark.parametrize("machine,expected", [
-        ("arm64", "aarch64"), ("AARCH64", "aarch64"),
-        ("AMD64", "x86_64"), ("x86_64", "x86_64"),
-    ])
-    def test_the_zip_matches_the_machine_architecture(self, monkeypatch, machine, expected):
-        p = make_provisioner(monkeypatch, which=[None, None, "C:/uv.exe", "C:/uv.exe"])
-        monkeypatch.setattr(watchdog.platform, "machine", lambda: machine)
-        monkeypatch.setattr(watchdog.zipfile, "ZipFile", _FakeZip)
-        monkeypatch.setattr(watchdog.os, "remove", lambda path: None)
+        ("arm64", "aarch64"), ("AARCH64", "aarch64"), ("AMD64", "x86_64"), ("x86_64", "x86_64")])
+    def test_the_zip_matches_the_machine(self, install, machine, expected):
+        p = install(True, machine=machine)
         p._step_uv()
-        url = next(d[1] for d in p.downloaded if d[0] == "file")
-        assert f"uv-{expected}-pc-windows-msvc.zip" in url
+        assert p.downloaded[0][1].endswith(f"/{uv_release.VERSION}/uv-{expected}-pc-windows-msvc.zip")
 
-
-class _FakeZip:
-    """Stands in for zipfile.ZipFile so nothing is extracted to disk."""
-
-    def __init__(self, path):
-        self.path = path
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def extractall(self, dest):
-        self.dest = dest
+    @pytest.mark.parametrize("windows", [True, False])
+    def test_an_install_that_leaves_no_uv_on_path_is_an_error(self, install, windows):
+        """Silence here would fail later, during the first real dependency install."""
+        with pytest.raises(watchdog.ProvisionError, match="did not put 'uv' on PATH"):
+            install(windows, which=(None, None))._step_uv()
 
 
 class TestSpawnFailures:
@@ -154,7 +134,7 @@ class TestSpawnFailures:
     Reported from a Windows install: CreateProcess on the system powershell.exe
     returned [WinError 5] Access is denied (AppLocker/AV policy), and the
     PermissionError escaped _run — so setup died on step 2/8 even though
-    _step_uv has a pure-Python fallback right below the PowerShell call.
+    uv can be installed without PowerShell.
     """
 
     def provisioner(self, monkeypatch, error):
@@ -188,23 +168,6 @@ class TestSpawnFailures:
         p = self.provisioner(monkeypatch, FileNotFoundError(2, "No such file"))
         with pytest.raises(watchdog.ProvisionError, match="not found"):
             p._run(["git", "status"])
-
-    def test_a_blocked_powershell_still_reaches_the_zip_fallback(self, monkeypatch):
-        """The whole point: policy blocking PowerShell must not end the install."""
-        p = self.provisioner(monkeypatch, PermissionError(13, "Access is denied"))
-        p.downloaded = []
-        p._download_file = lambda url, dest: p.downloaded.append(url)
-        monkeypatch.setattr(watchdog, "IS_WINDOWS", True)
-        monkeypatch.setattr(watchdog.zipfile, "ZipFile", _FakeZip)
-        monkeypatch.setattr(watchdog.os, "remove", lambda path: None)
-
-        found = [None, None, "C:/uv.exe", "C:/uv.exe"]
-        monkeypatch.setattr(watchdog, "_which",
-                            lambda name: found.pop(0) if len(found) > 1 else found[0])
-
-        p._step_uv()
-        assert any(".zip" in url for url in p.downloaded)
-        assert p._uv == "C:/uv.exe"
 
 
 class TestBrokenWingetAlias:

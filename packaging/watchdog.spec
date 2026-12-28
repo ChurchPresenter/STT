@@ -73,6 +73,7 @@ a = Analysis(
         "stt.wheel_policy",
         "stt.win_job",
         "stt.fd_limit",
+        "stt.uv_release",
         "stt.server_port",
         "stt.owner_exec",
         "stt.env_errors",

@@ -472,6 +472,10 @@
                         the server password — the same one you log in with here. Tunnel traffic shows in
                         <a href="/logs?origin=tunnel" style="color: inherit; text-decoration: underline;">the logs</a>
                         as <code>tunnel</code>, with the visitor's real IP.
+                        <br><br>
+                        The link runs through Cloudflare, which decrypts the traffic to pass it on. It could see
+                        anything sent this way, including captions and the server password. Devices on your own
+                        network don't go through it.
                     </div>
                     <div id="tunnel-noauth-warning" class="danger-box" style="display: none;">
                         🔒 <strong>Password login is disabled.</strong> Nobody can authenticate over the tunnel, so it
