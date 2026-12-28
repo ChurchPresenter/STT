@@ -33,6 +33,18 @@ def handle_connect():
     srv.emit("connected", {"data": "Connected to Alexs server"})
 
 
+def _translation_on():
+    return bool(srv.config.get("live_translation", {}).get("enabled", False))
+
+
+def handle_caption_shown(data):
+    """A viewer page has drawn these captions. Viewers need no login, so nothing here is
+    believed beyond that: see ScreenTimes.shown. With translation on, the original text's
+    pages are not what is being timed."""
+    if isinstance(data, dict) and bool(data.get("translated")) == _translation_on():
+        srv._screen_times.shown(srv._ts_get("db_name"), data.get("ids"), time.time())
+
+
 def handle_disconnect():
     with srv._hq_listeners_lock:
         srv._hq_listeners.discard(srv.request.sid)
@@ -889,6 +901,8 @@ def emit_new_entries():
         if delay_enabled:
             emit_data["delay_enabled"] = True
         srv.socketio.emit("transcription_update", emit_data)
+        if not _translation_on():
+            srv._screen_times.sent(srv._ts_get("db_name"), [s["id"] for s in segments if not s.get("denied")], time.time())
 
         # Emit audio level only if transcription is running
         is_running = srv._ts_get("running", False)
@@ -926,6 +940,7 @@ def register(app: Any, socketio: Any) -> None:
     """Attach the routes and event handlers above."""
     socketio.on("connect")(handle_connect)
     socketio.on("disconnect")(handle_disconnect)
+    socketio.on("caption_shown")(handle_caption_shown)
     socketio.on("request_all_entries")(handle_request_all_entries)
     socketio.on("request_all_translation_entries")(handle_request_all_translation_entries)
     socketio.on("submit_correction")(handle_submit_correction)

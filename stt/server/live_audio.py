@@ -185,6 +185,7 @@ def collect_live_audio(worker, run):
                 # Add audio to WhisperLive transcriber buffer (replaces old dual-buffer approach)
                 if not skip_transcription:
                     run.live_transcriber.add_frames(data)
+                    run.spoken_times.clock.mark(run.live_transcriber.audio_end_time(), run.data_queue.taken_put_at)
                     if worker.engine is not None:
                         worker.engine.feed(data)
                     run.accumulated_new_data += data

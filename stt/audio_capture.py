@@ -14,6 +14,8 @@ from queue import Queue
 from typing import Callable, Optional
 from datetime import datetime
 
+from stt.caption_latency import TimedQueue
+
 # select.select() doesn't work on pipes on Windows - only on sockets
 _IS_WINDOWS = sys.platform.startswith('win')
 if not _IS_WINDOWS:
@@ -1143,5 +1145,5 @@ def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_d
         hq_format=hq_format,
         on_hq_chunk=on_hq_chunk,
     )
-    source.data_queue = Queue()
+    source.data_queue = TimedQueue()
     return source

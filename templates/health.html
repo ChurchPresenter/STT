@@ -84,11 +84,59 @@
             background: var(--bg-elevated);
             color: var(--text-secondary);
         }
+        .latency-more { margin: 10px 0 20px; color: var(--text-secondary); font-size: 0.9em; }
+        .latency-more summary { cursor: pointer; }
+        .latency-more input { width: 5em; }
+        .latency-table { overflow-x: auto; }
+        .latency-table table { width: 100%; border-collapse: collapse; }
+        .latency-table th, .latency-table td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--overlay-active); }
         .badge.gpu { background: var(--success-bg); color: var(--success); }
         .badge.cpu { background: var(--warning-bg); color: var(--warning); }
 {% endblock %}
 
 {% block content %}
+<div class="health-section-title">Latency</div>
+<div class="stat-grid">
+    <div class="stat-card" id="c-lat">
+        <div class="stat-label"><span class="dot"></span><span id="m-lat-label">Spoken to on screen</span></div>
+        <div class="stat-value" id="m-lat">—</div>
+        <div class="stat-sub" id="m-lat-sub"></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">1. Speech to text</div>
+        <div class="stat-value" id="m-lat-text">—</div>
+        <div class="stat-sub">last word said → text ready</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">2. Translation</div>
+        <div class="stat-value" id="m-lat-trans">—</div>
+        <div class="stat-sub">text ready → translated</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">3. Sending</div>
+        <div class="stat-value" id="m-lat-sent">—</div>
+        <div class="stat-sub">waiting its turn</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">4. Drawing on screen</div>
+        <div class="stat-value" id="m-lat-screen">—</div>
+        <div class="stat-sub" id="m-lat-screen-sub"></div>
+    </div>
+</div>
+<details class="latency-more" id="lat-more">
+    <summary>Compare sessions and set the limit</summary>
+    <p>
+        <label for="lat-limit">Show in yellow when the usual time is over</label>
+        <input type="number" id="lat-limit" min="0.5" max="120" step="0.5"> seconds
+        <span id="lat-limit-msg" role="status"></span>
+    </p>
+    <div class="latency-table"><table>
+        <thead><tr><th>Session</th><th>Usual</th><th>Slowest 1 in 10</th><th>Speech to text</th><th>Translation</th><th>Measured to</th><th>Models</th></tr></thead>
+        <tbody id="lat-sessions"><tr><td colspan="7">Loading…</td></tr></tbody>
+    </table></div>
+    <p>Measured from when the sound reaches this computer. Delay in the microphone or sound desk before that, and in a projector or another program showing the captions, is not included.</p>
+</details>
+
 <div class="health-section-title">Transcription &amp; Models</div>
 <div class="stat-grid">
     <div class="stat-card">
@@ -650,7 +698,57 @@
         }
     }
 
+    const secs = (v) => v === null || v === undefined ? "—" : Number(v).toFixed(1) + " <small>s</small>";
+
+    function renderLatency(d) {
+        const l = d.latency;
+        const onScreen = !l || l.on_screen;
+        $("m-lat-label").textContent = onScreen ? "Spoken to on screen" : "Spoken to sent";
+        $("m-lat").innerHTML = secs(l && l.median);
+        $("m-lat-sub").textContent = l
+            ? `slowest 1 in 10: ${l.p90.toFixed(1)} s · ${d.running ? "last" : "stopped, last"} ${l.captions} captions`
+            : (d.running ? "waiting for the first captions" : "shown while transcribing");
+        $("m-lat-text").innerHTML = secs(l && l.to_text);
+        $("m-lat-trans").innerHTML = secs(l && l.to_translation);
+        $("m-lat-sent").innerHTML = secs(l && l.to_sent);
+        $("m-lat-screen").innerHTML = secs(l && l.to_screen);
+        $("m-lat-screen-sub").textContent = onScreen ? "all of the caption visible" : "no caption page is open";
+        setStatus("c-lat", !l || !d.running ? "unknown" : l.median > d.warn_seconds ? "degraded" : "healthy");
+        if (document.activeElement !== $("lat-limit")) $("lat-limit").value = d.warn_seconds;
+    }
+
+    async function loadLatencySessions() {
+        const body = $("lat-sessions");
+        try {
+            const d = await (await pollFetch("/api/latency/sessions")).json();
+            const rows = (d.sessions || []).map((s) => {
+                const tr = document.createElement("tr");
+                [s.session, s.median.toFixed(1) + " s", s.p90.toFixed(1) + " s", s.to_text.toFixed(1) + " s",
+                 s.to_translation === null ? "—" : s.to_translation.toFixed(1) + " s", s.on_screen ? "screen" : "sent",
+                 [s.speech_model, s.translation_model].filter(Boolean).join(" + ")].forEach((v) => {
+                    tr.appendChild(document.createElement("td")).textContent = v;
+                });
+                return tr;
+            });
+            if (rows.length) body.replaceChildren(...rows);
+            else body.innerHTML = '<tr><td colspan="7">No session has been timed yet.</td></tr>';
+        } catch (err) { body.innerHTML = '<tr><td colspan="7">Could not read the sessions.</td></tr>'; }
+    }
+    $("lat-more").addEventListener("toggle", () => { if ($("lat-more").open) loadLatencySessions(); });
+    $("lat-limit").addEventListener("change", async () => {
+        const msg = $("lat-limit-msg");
+        try {
+            const d = await (await fetch("/api/latency/limit", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ warn_seconds: Number($("lat-limit").value) }) })).json();
+            msg.textContent = d.success ? "Saved" : d.error;
+        } catch (err) { msg.textContent = "Could not save"; }
+    });
+
     async function load() {
+        try {
+            renderLatency(await (await pollFetch("/api/latency")).json());
+        } catch (err) { /* transient; keep last values */ }
         try {
             const res = await pollFetch("/api/health");
             const data = await res.json();

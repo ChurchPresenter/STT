@@ -17,6 +17,7 @@ from stt import (
     engine_install as _engine_install,
     engine_routes as _engine_routes,
     fd_limit as _fd_limit,
+    latency_routes as _latency_routes,
     file_manager_routes as _file_manager_routes,
     file_mover_routes as _file_mover_routes,
     shutdown_channel as _shutdown_channel,
@@ -104,6 +105,13 @@ def attach_route_groups():
         models_not_writable_response=lambda *a, **k: srv._models_not_writable_response(*a, **k),
         find_uv=lambda: find_uv(srv.BUNDLE_DIR),
         gpu=_probed_gpu,
+    ))
+    _latency_routes.register(srv.app, _latency_routes.Host(
+        config=lambda: srv.config,
+        save_config=srv.save_config,
+        state_get=lambda *a, **k: srv._ts_get(*a, **k),
+        check_ip_whitelist=lambda *a, **k: srv.check_ip_whitelist(*a, **k),
+        sessions_dir=srv.BACKUP_DIR,
     ))
     _translation_model_routes.register(srv.app, _translation_model_routes.Host(
         app_dir=srv.APP_DIR,

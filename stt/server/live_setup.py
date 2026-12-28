@@ -9,7 +9,6 @@ import sqlite3
 import tempfile
 import time
 from datetime import datetime
-from queue import Queue
 from sys import platform
 from typing import Any
 
@@ -20,6 +19,7 @@ from stt import (
     speech_gate as _speech_gate,
     start_watch as _start_watch,
 )
+from stt.caption_latency import SpokenTimes, TimedQueue
 from stt.coercion import coerce_int
 from stt.hypothesis_buffer import LocalAgreementBuffer
 from stt.session_meta import asr_row_label as _session_asr_row_label
@@ -166,7 +166,8 @@ def read_live_settings(worker, run):
     worker.session_audio_file = None
     worker.session_audio_written = False
     # Thread safe Queue for passing data from the threaded recording callback.
-    run.data_queue = Queue()
+    run.data_queue = TimedQueue()
+    run.spoken_times = SpokenTimes()
     # We use SpeechRecognizer to record our audio because it has a nice feauture where it can detect when speech ends.
     worker.recorder = srv.sr.Recognizer()
 

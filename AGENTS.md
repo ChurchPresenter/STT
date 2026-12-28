@@ -127,6 +127,7 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 | `stt/asr_catalog.py` | The Whisper and faster-whisper lists on offer, and their files on disk |
 | `stt/repo_download.py` | Downloading and verifying a whole Hugging Face repo |
 | `stt/file_manager_routes.py` | The File Manager and network-share routes, registered with `register(app, Host(...))` |
+| `stt/caption_latency.py`, `stt/latency_routes.py` | From the spoken word to the screen: timing each caption, and the Health page's figures |
 | `stt/session_edit.py` | What may be changed in a recorded session's rows, and what it costs |
 | `stt/demo_*.py` | The shippable demo: playback engine, fake backends, egress guards, redaction, synthetic service generator, control window |
 | `scripts/` | Dev-only tools: fixture recorder, demo session builder |
@@ -153,6 +154,14 @@ with the same model, at once if it had run for a minute, else 30 seconds later, 
 on the status page. It is refused before it loads when the card has too little free memory.
 `stt/optional_deps.py` picks the ready-made build of the library: CUDA with an NVIDIA card, Metal
 on a Mac, else CPU, and never a source build.
+
+**Latency is measured on the server's clock only.** `stt/caption_latency.py` times each caption
+from its last spoken word to the screen, in the session's `caption_times` table, and the Health
+page shows it. Sound is stamped as it enters the queue, not when the loop gets to it, and a
+recogniser must set `last_spoken_end` when it finishes a segment, or None when it cannot know. The
+row's own `end_time` is not good enough: Whisper's is up to two seconds out. The viewer page only
+says that a caption is completely drawn (`caption_shown`); it needs no login, so nothing in that
+message is believed beyond a caption just sent.
 
 **A recorded session can be edited, but only deliberately.** `stt/session_edit.py` backs
 the File Manager's Edit button (`/api/file-manager/db-rows` to read at full length,
