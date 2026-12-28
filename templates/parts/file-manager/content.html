@@ -1,0 +1,307 @@
+            <!-- Disk Space Display (Slim) -->
+            <div style="background: var(--bg-card); border: 1px solid var(--border); padding: 8px 15px; border-radius: var(--radius-sm); margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; font-size: 0.85em; color: var(--text-primary);">
+                <div style="display: flex; gap: 20px; align-items: center;">
+                    <span><strong>💾 Disk:</strong> <span id="disk-space-path">-</span></span>
+                    <span><strong>Total:</strong> <span id="disk-space-total">-</span></span>
+                    <span><strong>Free:</strong> <span id="disk-space-free">-</span></span>
+                    <span><strong>Used:</strong> <span id="disk-space-used">-</span></span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <div style="width: 150px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden;">
+                        <div id="disk-space-bar" style="height: 100%; width: 100%; background: var(--success); transform: scaleX(0); transform-origin: left; transition: transform 0.3s, background 0.3s;"></div>
+                    </div>
+                    <span id="disk-space-percent" style="min-width: 40px; font-weight: 600;">0%</span>
+                </div>
+            </div>
+
+            <!-- Toolbar -->
+            <div class="toolbar">
+                <div class="breadcrumb" id="breadcrumb">
+                    <span class="breadcrumb-part" onclick="navigateToRoot()">Root</span>
+                </div>
+                <div class="toolbar-buttons">
+                    <button class="btn up-button" onclick="navigateUp()">⬆ Up</button>
+                    <button class="btn btn-secondary" id="selectModeBtn" onclick="toggleSelectMode()">☑ Select</button>
+                    <button class="btn btn-secondary" onclick="showCreateFolderModal()">+ New Folder</button>
+                    <button class="btn btn-secondary" onclick="cleanupSidecars()" title="Fold leftover -wal files into their databases and remove -shm files. Never deletes unmerged data, and skips a recording in progress.">🧹 Clean DB Sidecars</button>
+                    <button class="btn btn-primary" onclick="refreshFiles()">🔄 Refresh</button>
+                    <button class="btn btn-secondary" id="devModeBtn" onclick="toggleDevMode()" title="Find short sessions and test runs in this folder so they can be cleared, and copy a recording to the root for re-testing.">🛠 Dev Mode</button>
+                </div>
+            </div>
+
+            <!-- Type / Day filters (detected from the current folder) + hidden-items toggle -->
+            <div class="filter-bar">
+                <label for="typeFilter">Type:</label>
+                <select id="typeFilter" onchange="onFilterChange()"></select>
+                <label for="dayFilter">Day:</label>
+                <select id="dayFilter" onchange="onFilterChange()"></select>
+                <button class="btn btn-secondary" id="clearFiltersBtn" onclick="clearFilters()" style="display: none;">✕ Clear</button>
+                <div class="checkbox-container" style="margin-left: auto; margin-bottom: 0;">
+                    <input type="checkbox" id="showHiddenCheckbox" onchange="toggleHiddenFiles()">
+                    <label for="showHiddenCheckbox">Show hidden items</label>
+                </div>
+            </div>
+
+            <!-- Bulk actions for the current selection -->
+            <div class="filter-bar" id="bulkBar" style="display: none;">
+                <span id="bulkCount" style="color: var(--text-primary); font-weight: 600;"></span>
+                <button class="btn btn-primary" onclick="bulkDownload()">⬇ Download</button>
+                <button class="btn" style="background: var(--danger-solid); color: white;" onclick="bulkDelete()">🗑 Delete</button>
+                <button class="btn btn-secondary" onclick="bulkHide()">🙈 Hide</button>
+            </div>
+
+            <!-- Dev mode: classify the sessions in this folder so test runs can be cleared -->
+            <div id="devPanel" style="display: none; background: var(--bg-card); border: 1px solid var(--warning); padding: 12px 15px; margin-top: 10px; border-radius: var(--radius-sm);">
+                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <strong style="color: var(--warning);">🛠 Dev Mode</strong>
+                    <button class="btn btn-primary" onclick="devScan()">🔍 Scan this folder</button>
+                    <label style="font-size: 0.85em; color: var(--text-secondary);">Service ≥
+                        <input type="number" id="devServiceMinutes" value="90" min="1" max="600" style="width: 70px; padding: 3px;"> min</label>
+                    <label style="font-size: 0.85em; color: var(--text-secondary);">Substantial ≥
+                        <input type="number" id="devSubstantialRows" value="300" min="0" max="100000" style="width: 80px; padding: 3px;"> lines</label>
+                    <span id="devSummary" style="margin-left: auto; color: var(--text-primary); font-weight: 600;"></span>
+                </div>
+                <!-- Why the thresholds are here: the shipped defaults were tuned on an
+                     archive where a test meant a mic left open with 99 lines. Replaying
+                     real audio makes hundreds of lines in ten minutes, so two runs of the
+                     same clip can land either side of 300. The numbers have to be yours. -->
+                <div id="devResults" style="margin-top: 12px;"></div>
+                <div id="devActions" style="display: none; margin-top: 10px; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <!-- Additive on purpose: pick test, add fragment, then clear.
+                         Each only ever ticks rows the server would accept. -->
+                    <button class="btn btn-secondary" id="devPickTest" onclick="devSelectVerdict('test')">☑ Test</button>
+                    <button class="btn btn-secondary" id="devPickFragment" onclick="devSelectVerdict('fragment')">☑ Fragment</button>
+                    <button class="btn btn-secondary" id="devPickUnusual" onclick="devSelectVerdict('unusual')">☑ Unusual</button>
+                    <button class="btn btn-secondary" id="devPickOrphan" onclick="devSelectVerdict('orphan')">☑ Orphan</button>
+                    <button class="btn btn-secondary" id="devPickService" onclick="devSelectVerdict('service')" style="border-color: var(--danger);" title="Real services. Selectable, but this is the one that loses a recording you cannot get back.">☑ Service</button>
+                    <button class="btn btn-secondary" id="devClearBtn" onclick="devClearSelection()">✕ Clear selection</button>
+                    <button class="btn" style="background: var(--danger-solid); color: white;" onclick="devDelete()">🗑 Delete selected</button>
+                    <span id="devSelectionInfo" style="color: var(--text-secondary); font-size: 0.85em;"></span>
+                </div>
+            </div>
+
+            <!-- File Mover Configuration -->
+            <div style="background: var(--bg-card); border: 1px solid var(--accent); padding: 12px 15px; margin-top: 10px; border-radius: var(--radius-sm);">
+                <details id="fileMoverDetails">
+                    <summary style="cursor: pointer; font-weight: 600; color: var(--text-primary); font-size: 0.9em; user-select: none; display: flex; justify-content: space-between; align-items: center;">
+                        <span>📤 Automatic File Mover <span id="fileMoverStatus" style="font-size: 0.8em; color: var(--text-secondary); font-weight: normal;">(Disabled)</span> <span id="fileMoverActivity" style="font-size: 0.8em; font-weight: normal; margin-left: 6px;"></span></span>
+                        <button type="button" class="btn btn-success" onclick="event.stopPropagation(); triggerFileMover();" style="padding: 4px 12px; font-size: 0.8em;">▶️ Run Now</button>
+                    </summary>
+                    <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
+                        <form id="fileMoverForm" style="display: grid; grid-template-columns: 1fr auto; gap: 15px;">
+                            <!-- Left Column -->
+                            <div class="file-mover-left">
+                                <div class="form-group">
+                                    <label for="destPath">Destination Path</label>
+                                    <input type="text" id="destPath" placeholder="//server/share/folder or C:\backup">
+                                    <small style="color: var(--text-secondary); font-size: 0.75em; margin-top: 3px; display: block;">SMB path (//server/share) or local path (C:\backup)</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="sourcePatterns">Source File Patterns (one per line)</label>
+                                    <textarea id="sourcePatterns" rows="3" style="width: 100%; padding: 6px; border: 2px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); border-radius: 4px; font-size: 0.8em; font-family: monospace;" placeholder="_AUTOMATIC_BACKUP/**/*.wav&#10;_AUTOMATIC_BACKUP/**/*.db"></textarea>
+                                    <small style="color: var(--text-secondary); font-size: 0.75em; margin-top: 3px; display: block;">Glob patterns relative to working directory</small>
+                                </div>
+
+                                <div style="background: var(--bg-base); padding: 10px; border-radius: 4px; border: 1px solid var(--border);">
+                                    <h4 style="margin: 0 0 8px 0; color: var(--text-primary); font-size: 0.85em;">Options</h4>
+                                    <div class="form-group" style="margin-bottom: 6px;">
+                                        <div class="checkbox-group">
+                                            <input type="checkbox" id="moveOnTranscriptionStop" checked onchange="updateFileMoverStatus()">
+                                            <label for="moveOnTranscriptionStop">Move files when transcription stops</label>
+                                        </div>
+                                        <small style="color: var(--text-secondary); font-size: 0.75em; margin-top: 3px; display: block;">Automatically trigger file move when live transcription is stopped</small>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 6px;">
+                                        <div class="checkbox-group">
+                                            <input type="checkbox" id="deleteSource" checked>
+                                            <label for="deleteSource">Delete source files after move (uncheck to copy instead)</label>
+                                        </div>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <div class="checkbox-group">
+                                            <input type="checkbox" id="preserveStructure" checked>
+                                            <label for="preserveStructure">Preserve directory structure</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Right Column -->
+                            <div class="file-mover-right" style="min-width: 280px;">
+                                <div style="background: var(--bg-base); padding: 10px; border-radius: 4px; border: 1px solid var(--border); height: 100%;">
+                                    <h4 style="margin: 0 0 8px 0; color: var(--text-primary); font-size: 0.85em;">SMB/Network Credentials</h4>
+                                    <div class="form-group" style="margin-bottom: 8px;">
+                                        <label for="smbUsername">Username</label>
+                                        <input type="text" id="smbUsername" placeholder="Leave empty for local paths">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 8px;">
+                                        <label for="smbPassword">Password</label>
+                                        <input type="password" id="smbPassword" placeholder="Leave empty for local paths">
+                                        <small style="color: var(--warning); font-size: 0.7em; margin-top: 3px; display: block;">⚠️ Stored in plain text - use with caution</small>
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label for="smbDomain">Domain (Optional)</label>
+                                        <input type="text" id="smbDomain" placeholder="WORKGROUP">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Full Width Bottom Section -->
+                            <div class="file-mover-actions" style="grid-column: 1 / -1;">
+                                <div style="display: flex; gap: 8px; margin-top: 12px;">
+                                    <button type="button" class="btn btn-secondary" onclick="testConnection()" style="flex: 1;">🔌 Test Connection</button>
+                                    <button type="button" class="btn btn-primary" onclick="saveFileMoverConfig()" style="flex: 1;">💾 Save Configuration</button>
+                                    <button type="button" class="btn btn-success" onclick="triggerFileMover()" style="flex: 1;">▶️ Run Now</button>
+                                </div>
+
+                                <div id="fileMoverMessage" role="status" aria-live="polite" style="margin-top: 10px; display: none;"></div>
+                                <div id="fileMoverRuntime" style="margin-top: 8px; padding: 8px; background: var(--bg-base); border-radius: 4px; border: 1px solid var(--border); font-size: 0.8em; color: var(--text-secondary);">
+                                    <span style="font-weight: 600; color: var(--text-secondary);">Last run:</span>
+                                    <span id="fileMoverRuntimeText">No runs recorded yet</span>
+                                </div>
+                                <div id="pendingMoves" style="margin-top: 8px; padding: 8px; background: var(--bg-base); border-radius: 4px; border: 1px solid var(--border); display: none;">
+                                    <span style="color: var(--warning); font-size: 0.8em;">⚠️ Pending moves: <span id="pendingCount">0</span> files waiting to be moved</span>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </details>
+            </div>
+
+            <!-- File Table -->
+            <div id="fileTableContainer" aria-live="polite" aria-label="File listing">
+                <div class="loading">Loading...</div>
+            </div>
+
+    <!-- Rename Modal -->
+    <div class="modal" id="renameModal" role="dialog" aria-modal="true" aria-labelledby="renameDlgLabel">
+        <div class="modal-content">
+            <div class="modal-header" id="renameDlgLabel">Rename File/Folder</div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="newNameInput">New Name</label>
+                    <input type="text" id="newNameInput" placeholder="Enter new name">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeRenameModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="confirmRename()">Rename</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Trim editor. A modal rather than a panel inside dev mode: it belongs to
+         a file, is opened from the file listing, and needs the width. -->
+    <div class="modal" id="devWavModal" role="dialog" aria-modal="true" aria-labelledby="devWavName">
+        <div class="modal-content" style="max-width: 900px;">
+            <div class="modal-header" id="devWavName">✂ Trim recording</div>
+            <div class="modal-body">
+                <div id="devWavInfo" style="margin-bottom: 10px; font-size: 0.85em; color: var(--text-secondary);"></div>
+                <canvas id="devWavCanvas" height="170"
+                        style="width: 100%; height: 170px; display: block; border: 1px solid var(--border); border-radius: var(--radius-sm) var(--radius-sm) 0 0;"
+                        onmousedown="devWaveDown(event)" onmousemove="devWaveMove(event)"
+                        onmouseup="devWaveUp()" onmouseleave="devWaveLeave()"></canvas>
+                <!-- A real scrollbar rather than a slider: the inner strip is
+                     sized to the zoom, so its thumb is the proportion of the
+                     recording on screen, which is the thing being asked. -->
+                <div id="devWavScroller" onscroll="devOnScroll()"
+                     style="overflow-x: auto; overflow-y: hidden; height: 15px; border: 1px solid var(--border); border-top: none; border-radius: 0 0 var(--radius-sm) var(--radius-sm);">
+                    <div id="devWavScrollInner" style="height: 1px;"></div>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0;">
+                    <span style="font-size: 0.8em; color: var(--text-muted);">drag to select · drag an edge to adjust</span>
+                    <button class="btn btn-secondary" style="margin-left: auto; padding: 3px 10px; font-size: 0.8em;" onclick="devRecalculate()" title="Run silence detection again at the current gate and reset the range to what it finds.">↻ Recalculate</button>
+                    <button class="btn btn-secondary" style="padding: 3px 10px; font-size: 0.8em;" onclick="devZoomSelection()">🔍 Selection</button>
+                    <button class="btn btn-secondary" style="padding: 3px 10px; font-size: 0.8em;" onclick="devZoom(0.5)">＋ In</button>
+                    <button class="btn btn-secondary" style="padding: 3px 10px; font-size: 0.8em;" onclick="devZoom(2)">－ Out</button>
+                    <button class="btn btn-secondary" style="padding: 3px 10px; font-size: 0.8em;" onclick="devZoomFit()">⤢ Fit</button>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <label style="font-size: 0.85em; color: var(--text-secondary);">from
+                        <input type="number" id="devWavStart" step="0.1" min="0" oninput="devDrawWave()" style="width: 100px; padding: 4px;"> s</label>
+                    <label style="font-size: 0.85em; color: var(--text-secondary);">to
+                        <input type="number" id="devWavEnd" step="0.1" min="0" oninput="devDrawWave()" style="width: 100px; padding: 4px;"> s</label>
+                    <label style="font-size: 0.85em; color: var(--text-secondary); margin-left: auto;"
+                           title="Anything quieter than this counts as silence. Lower catches quieter speech; higher ignores more background noise. The dashed line on the waveform is this level.">
+                        silence below
+                        <input type="number" id="devWavGate" step="1" min="-90" max="0" value="-40"
+                               onchange="devReanalyse()" style="width: 75px; padding: 4px;"> dB</label>
+                </div>
+            </div>
+            <div class="modal-footer" style="flex-direction: column; align-items: stretch; gap: 12px;">
+                <div style="display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: var(--bg-elevated); border-radius: var(--radius-sm);">
+                    <button class="btn btn-primary" style="flex: none;" onclick="devTrimSilence()">✂ Cut the quiet ends</button>
+                    <span id="devTrimSilenceHint" style="font-size: 0.82em; color: var(--text-secondary); line-height: 1.45;">
+                        Finds the first and last sound above the gate and keeps everything between them.
+                        Use this to drop the dead air before the service starts and after it ends —
+                        a pause <em>during</em> the service is never removed.
+                    </span>
+                </div>
+                <div style="display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: var(--bg-elevated); border-radius: var(--radius-sm);">
+                    <button class="btn btn-secondary" style="flex: none;" onclick="devTrimRange()">✂ Keep only the selection</button>
+                    <span style="font-size: 0.82em; color: var(--text-secondary); line-height: 1.45;">
+                        Keeps exactly the shaded part — the <strong>from</strong> and <strong>to</strong> above —
+                        and discards the rest. Drag on the waveform to choose it.
+                    </span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="font-size: 0.8em; color: var(--text-muted);">Both write a new file beside the original. The recording itself is never changed.</span>
+                    <button class="btn btn-secondary" onclick="devCloseWavEditor()">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Folder Modal -->
+    <div class="modal" id="createFolderModal" role="dialog" aria-modal="true" aria-labelledby="createFolderDlgLabel">
+        <div class="modal-content">
+            <div class="modal-header" id="createFolderDlgLabel">Create New Folder</div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="folderNameInput">Folder Name</label>
+                    <input type="text" id="folderNameInput" placeholder="Enter folder name">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeCreateFolderModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="confirmCreateFolder()">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Preview Modal -->
+    <div class="modal" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewFileName">
+        <div class="preview-modal-content">
+            <div class="modal-header">
+                <span id="previewFileName">File Preview</span>
+            </div>
+            <div class="preview-content" id="previewContent">
+                <!-- Content will be dynamically loaded here -->
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closePreviewModal()">Close</button>
+            </div>
+        </div>
+    </div>
+    <!-- Session editor: captions, translations and timings of one session .db.
+         Reads through /api/file-manager/db-rows (full-length cells, unlike the
+         preview) and writes through /api/file-manager/db-edit as one batch. -->
+    <div class="modal" id="sessionEditModal" role="dialog" aria-modal="true" aria-labelledby="sessionEditName">
+        <div class="preview-modal-content">
+            <div class="modal-header">
+                <span id="sessionEditName">Edit session</span>
+            </div>
+            <div class="preview-content" id="sessionEditContent" style="max-height:75vh;"></div>
+            <div class="modal-footer" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+                <span id="sessionEditStatus" style="color:var(--text-secondary);font-size:0.85em;"></span>
+                <span style="display:flex;gap:8px;">
+                    <button class="btn btn-secondary" onclick="addSessionRow()">+ Add line</button>
+                    <button class="btn btn-primary" id="sessionEditSave" onclick="saveSessionEdits()">Save changes</button>
+                    <button class="btn btn-secondary" onclick="closeSessionEditor()">Close</button>
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div id="fm-announce" role="status" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;"></div>

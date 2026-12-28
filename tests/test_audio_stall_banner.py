@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from template_source import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 INDEX = REPO / "templates" / "index.html"
@@ -75,7 +76,7 @@ const document = {getElementById: (id) => ELS[id] || null};
 
 def run_banner(state, preset_display="flex"):
     """Call updateAudioBanner(state) under node; return the resulting DOM."""
-    fn = extract_function(INDEX.read_text(encoding="utf-8"), "updateAudioBanner")
+    fn = extract_function(page_source(INDEX), "updateAudioBanner")
     script = (
         _STUB_DOM
         + f"ELS['audio-status-container'].style.display = {json.dumps(preset_display)};\n"
@@ -150,14 +151,14 @@ class TestHealthPage:
     """
 
     def test_the_tile_distinguishes_no_signal_from_silence(self):
-        source = HEALTH.read_text(encoding="utf-8")
+        source = page_source(HEALTH)
         assert "audio_stalled" in source
         assert "No signal" in source
 
     def test_the_card_is_flagged_so_it_is_coloured(self):
         """setStatus on c-audio is what turns the value and meter red; without
         it the tile would read "No signal" in the normal colour."""
-        source = HEALTH.read_text(encoding="utf-8")
+        source = page_source(HEALTH)
         assert 'setStatus("c-audio", "error")' in source
 
 
@@ -193,4 +194,4 @@ class TestDigitalSilence:
         assert run_banner({"running": False, "audio_silent": True})["display"] == "none"
 
     def test_the_health_tile_reads_no_signal_for_it_too(self):
-        assert "t.audio_stalled || t.audio_silent" in HEALTH.read_text(encoding="utf-8")
+        assert "t.audio_stalled || t.audio_silent" in page_source(HEALTH)

@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from template_source import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = sorted((REPO / "templates").glob("*.html"))
@@ -29,7 +30,7 @@ _JINJA_STMT = re.compile(r"\{%.*?%\}", re.S)
 
 def _inline_js(path):
     """The page's inline JS, with Jinja placeholders replaced by valid literals."""
-    html = path.read_text(encoding="utf-8")
+    html = page_source(path)
     js = "\n".join(_SCRIPT.findall(html))
     js = _JINJA_EXPR.sub("null", js)
     return _JINJA_STMT.sub("", js)
@@ -93,7 +94,7 @@ _NOT_CALLS = {"if", "for", "while", "switch", "return", "typeof", "catch", "func
 
 @pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
 def test_inline_handlers_name_a_function_the_page_defines(path):
-    src = path.read_text(encoding="utf-8")
+    src = page_source(path)
     js = _inline_js(path)
     defined = {a or b or c for a, b, c in _DEFINED.findall(js)} | _PROVIDED
     # base.html defines the shared ones every page inherits.

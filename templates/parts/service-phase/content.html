@@ -1,0 +1,72 @@
+<div id="alert_message" class="alert" role="status" aria-live="polite"></div>
+
+<div class="sp-toolbar">
+  <label for="sp-session" style="color: var(--text-secondary); font-size: 0.88em;">Service</label>
+  <select id="sp-session" onchange="pickSession()"></select>
+  <span class="sp-archived" id="sp-archived" style="display: none;">finished service</span>
+  <button type="button" id="sp-back-live" onclick="backToLive()" style="display: none;">← Back to live</button>
+  <a href="/sermon-summary" class="sp-link">📖 Sermon summaries</a>
+</div>
+
+<div class="sp-toolbar">
+  <button type="button" id="sp-load" onclick="loadPhases()">Refresh</button>
+  <button type="button" id="sp-recompute" onclick="loadPhases(true)">Re-run detector</button>
+  <button type="button" id="sp-rerun" onclick="rerunAndSave()">Re-run &amp; save</button>
+  <button type="button" id="sp-summarise" onclick="generateSummaries()">Generate summaries</button>
+  <label class="sp-switch" title="Takes effect on the next tick — nothing to restart.">
+    <input type="checkbox" id="sp-detect-enabled" onchange="saveDetectEnabled()"> detect phases
+  </label>
+  <span class="sp-state" id="sp-state"></span>
+  <span id="sp-status" style="color: var(--text-secondary); font-size: 0.86em;"></span>
+</div>
+
+<div class="sp-toolbar">
+  <input type="text" id="sp-group-label" placeholder="name for the grouped phase">
+  <input type="text" id="sp-group-note" placeholder="note (optional)">
+  <button type="button" id="sp-group" onclick="groupPicked()">Group selected</button>
+  <span id="sp-pick-count" style="color: var(--text-secondary); font-size: 0.86em;"></span>
+</div>
+
+<div class="sp-toolbar">
+  <button type="button" id="sp-learn" onclick="loadProposals()">What do my services say?</button>
+  <span id="sp-learn-status" style="color: var(--text-secondary); font-size: 0.86em;"></span>
+</div>
+
+<div id="sp-proposals"></div>
+
+<!-- Same floating pill the settings pages use; styles live in base.html. Here it means
+     "the timeline on screen was recomputed and is not what the database holds". -->
+<div id="unsaved-bar" class="unsaved-bar" role="status" aria-live="polite">
+  <div class="unsaved-bar-inner">
+    <span class="unsaved-dot" aria-hidden="true"></span>
+    <span class="unsaved-label" id="sp-unsaved-label">Re-run not saved</span>
+    <button onclick="saveRecomputed()" class="btn-save unsaved-save">Save</button>
+  </div>
+</div>
+
+<div class="sp-now">
+  <span class="sp-now-label" id="sp-now-label">—</span>
+  <span class="sp-now-kind sp-kind-_" id="sp-now-kind">—</span>
+  <span class="sp-now-meta" id="sp-now-meta">Waiting for a session…</span>
+</div>
+
+<div class="sp-notes" id="sp-notes" style="display: none;"></div>
+
+<div class="sp-strip" id="sp-strip"></div>
+
+<div class="sp-split">
+  <div>
+    <div class="sp-head"><span class="sp-pick-gap"></span><span>clock</span><span>into service</span></div>
+    <div id="sp-blocks"></div>
+  </div>
+
+  <div class="sp-tr" id="sp-transcript">
+    <div class="sp-tr-head">
+      <span class="sp-tr-hint" id="sp-tr-hint">Loading the service…</span>
+    </div>
+    <div class="sp-tr-body" id="sp-tr-body"></div>
+    <button id="sp-jump" type="button">
+      <span id="sp-jump-count"></span> Scroll to latest &#9660;
+    </button>
+  </div>
+</div>

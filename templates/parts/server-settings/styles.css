@@ -1,0 +1,193 @@
+        /* Server Panel */
+        .server-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        /* Masonry/Pinterest-style grid layout */
+        .masonry-grid {
+            column-count: 2;
+            column-gap: 16px;
+        }
+
+        .masonry-grid .settings-card {
+            break-inside: avoid;
+            margin-bottom: 16px;
+            display: inline-block;
+            width: 100%;
+        }
+
+        .description {
+            font-size: 0.8em;
+            color: var(--text-secondary);
+            margin-top: 5px;
+            line-height: 1.4;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+        .description code {
+            background: var(--bg-base);
+            color: var(--accent);
+            padding: 2px 6px;
+            border-radius: var(--radius-sm);
+            font-family: monospace;
+            word-break: break-all;
+        }
+
+        /* API Endpoints Styles */
+        .endpoint-item {
+            display: flex;
+            align-items: flex-start;
+            padding: 8px 12px;
+            background: var(--bg-elevated);
+            border-radius: var(--radius-sm);
+            margin-bottom: 6px;
+            font-family: monospace;
+            font-size: 0.85em;
+        }
+
+        .endpoint-item:hover {
+            background: var(--bg-base);
+        }
+
+        .endpoint-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .endpoint-path {
+            color: var(--text-primary);
+            word-break: break-all;
+            display: block;
+        }
+
+        .endpoint-description {
+            color: var(--text-muted);
+            font-size: 0.85em;
+            margin-top: 2px;
+        }
+
+        .endpoint-example {
+            color: var(--info);
+            font-size: 0.8em;
+            font-family: monospace;
+            margin-top: 3px;
+            padding: 3px 6px;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            display: inline-block;
+            max-width: 100%;
+            word-break: break-all;
+        }
+
+        .endpoint-methods {
+            color: var(--success);
+            margin-right: 12px;
+            font-size: 0.8em;
+            min-width: 50px;
+        }
+
+        .endpoint-copy-btn {
+            background: var(--border);
+            border: none;
+            color: var(--accent);
+            padding: 4px 8px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 0.85em;
+            flex-shrink: 0;
+        }
+
+        .endpoint-copy-btn:hover {
+            background: var(--bg-elevated);
+        }
+
+        .endpoint-category {
+            color: var(--text-secondary);
+            font-size: 0.8em;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            font-weight: 600;
+        }
+
+        .endpoint-group {
+            margin-bottom: 12px;
+        }
+
+        .alert.show {
+            display: block;
+            animation: slideDown 0.2s var(--ease-out);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .alert.show { animation: none; }
+            #disk_usage_bar { transition: none; }
+        }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+            .settings-panel {
+                max-height: none;
+            }
+
+            .masonry-grid {
+                column-count: 1;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .settings-card {
+                padding: 12px;
+            }
+
+            .endpoint-item {
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .endpoint-methods {
+                min-width: auto;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .settings-panel {
+                padding: 12px;
+            }
+
+            .settings-card {
+                padding: 10px;
+            }
+
+            .info-box, .warning-box {
+                padding: 10px;
+                font-size: 0.8em;
+            }
+        }
+
+        /* .unsaved-bar styles are shared from base.html */
+
+        /* Body-anchored tooltip: escapes the scrollable endpoints list (which
+           would clip a CSS ::after) and works on hover, keyboard focus, and tap. */
+        #app-tooltip {
+            position: fixed;
+            z-index: 1000;
+            max-width: 280px;
+            /* Solid, opaque surface — the --bg-* tokens are ~4% white overlays,
+               which render a see-through tooltip over page content. */
+            background: #1c1c24;
+            color: var(--text-primary);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: var(--radius-sm);
+            padding: 6px 9px;
+            font-size: 0.75rem;
+            line-height: 1.35;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.1s ease;
+        }
+        #app-tooltip.show { opacity: 1; }
+        [data-tip] { cursor: help; }

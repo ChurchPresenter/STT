@@ -49,9 +49,9 @@ the per-launch data wipe so one person opening the demo twice is not two trials.
 
 Everything else it could send is shut off. The demo binds the network with no password,
 so it must not be usable as somebody else's network client. `stt/demo_guard.py` holds
-`CHOKE_POINTS` — the few monolith
+`CHOKE_POINTS` — the few server
 functions every outbound request passes through — and `audit_choke_points` parses
-`speech_to_text.py` to assert each still opens with an `if DEMO:` guard, the way
+the server's source to assert each still opens with an `if DEMO:` guard, the way
 `stt/peer_auth_audit.py` enforces its own one-door rule. **A new way to reach the
 network must be added to `CHOKE_POINTS`.** Routes whose risk is `subprocess` rather than
 egress (`/api/tunnel/`, `/api/file-mover/`, `/api/remote-translation/`) are refused by
@@ -85,20 +85,41 @@ lever from outside.
 
 ## Architecture
 
-The server is mostly a monolith — most changes land in `speech_to_text.py`.
+`speech_to_text.py` holds the server's shared state and starts it; the working code is in
+`stt/server`, one module per subject. No file goes over 1,000 lines of code
+(`tests/test_file_sizes.py`; comments and blank lines do not count).
+
+A part in `stt/server` is given the running `speech_to_text.py` as `srv` and reads and writes
+the shared state through it: `srv.config`, `srv.save_config()`. Three rules keep that safe:
+
+- **`srv` is `None` while a part is being imported.** Never use it in a constant, a default
+  argument, a base class or a class body. `tests/test_server_parts.py` checks this, and that
+  every `srv.name` exists, because no linter can.
+- **Never copy a shared value to module level.** The server replaces `config` and
+  `transcription_state` while it runs, and a copy goes stale.
+- **A new shared value starts life in `speech_to_text.py`**, and a new part must be listed in
+  `stt/server/__init__.py`, which is also how the packaged builds find it.
+
+`stt/watchdog_parts` works the same way for `stt/watchdog.py`, with `wd`. It runs before
+anything is installed, so standard library only, and each part is listed in
+`packaging/watchdog.spec`.
+
+The live caption loop is `run_live_session` in `stt/server/live_worker.py`: a short loop over
+stages in the `live_*` modules. `run` holds one session's values, `worker` the process's.
 
 | Path | Role |
 |------|------|
-| `speech_to_text.py` (~15,700 lines) | The entire server: Flask routes, SocketIO events, transcription pipeline, translation, TTS, SQLite storage, settings |
+| `speech_to_text.py` | Shared state and start-up: settings, sessions, queues, loaded models |
+| `stt/server/` | The server's working parts by subject: routes, translation, TTS, live captions, session databases |
 | `stt/audio_capture.py` | Microphone capture layer |
-| `stt/watchdog.py` | Separate process manager: crash recovery, auto-update, headless mode (`--headless`) |
+| `stt/watchdog.py`, `stt/watchdog_parts/` | Separate process manager: crash recovery, auto-update, headless mode (`--headless`) |
 | `stt/file_mover.py` | SMB/NAS remote file delivery |
-| `templates/` | Jinja2 pages: index, live-settings, model-manager, server-settings, translation, corrections, file-manager, word-highlighting, url-builder |
+| `templates/` | Jinja2 pages: index, live-settings, model-manager, server-settings, translation, corrections, file-manager, word-highlighting, url-builder. Long pages are outlines that include `templates/parts/<page>/` — a `{% block %}` cannot go in a part |
 | `static/` | Vendored JS/CSS — no build step, no npm |
 | `stt/model_catalog.py` | The shipped faster-whisper catalogue as a floor under the on-disk cache |
 | `stt/model_files.py` | Download manifests, file verification, per-family "is this model loadable" |
 | `stt/start_watch.py` | Judges a start that is dead or wedged, so STARTING always resolves |
-| `stt/access_routes.py` | Login, tunnel and remote-support routes. `check_ip_whitelist` itself stays in the monolith |
+| `stt/access_routes.py` | Login, tunnel and remote-support routes. `check_ip_whitelist` itself is in `stt/server/access_control.py` |
 | `stt/asr_model_routes.py`, `stt/translation_model_routes.py`, `stt/voice_model_routes.py` | The Model Manager's routes, by kind of model |
 | `stt/asr_catalog.py` | The Whisper and faster-whisper lists on offer, and their files on disk |
 | `stt/repo_download.py` | Downloading and verifying a whole Hugging Face repo |
@@ -141,13 +162,15 @@ exports and the File Manager keep the whole service.
 
 ## Conventions
 
-- **New logic goes in `stt/` modules, not speech_to_text.py.** The monolith cannot be imported by tests (import-time side effects), so any new pure logic — and logic being touched anyway — belongs in an importable `stt/` module with unit tests shipped in the same commit. `stt/` modules must import clean with stdlib only (CI installs no ML deps), take config/paths as explicit parameters (never read the monolith's globals), and be fully type-annotated (mypy enforces `disallow_untyped_defs` on the logic modules — see pyproject). The monolith re-imports the names via thin wrappers so call sites stay unchanged.
-- **Routes move out of the monolith one group at a time**, as `stt/<group>_routes.py` with a
-  `register(app, host)`. `Host` names everything the routes use of the server. The settings and
-  the session state go in as **functions, never values**: the server rebinds both while it runs,
-  and a copy taken at registration goes on answering with settings that were since reset. Flask
-  is imported inside `register`, so the module still imports with the stdlib alone. Any audit
-  that reads `speech_to_text.py` for routes has to read these files too.
+- **New logic goes in `stt/` modules, not speech_to_text.py or stt/server.** Those cannot be imported by tests (import-time side effects), so any new pure logic — and logic being touched anyway — belongs in an importable `stt/` module with unit tests shipped in the same commit. `stt/` modules must import clean with stdlib only (CI installs no ML deps), take config/paths as explicit parameters (never read the monolith's globals), and be fully type-annotated (mypy enforces `disallow_untyped_defs` on the logic modules — see pyproject). The monolith re-imports the names via thin wrappers so call sites stay unchanged.
+- **A route group that can stand alone takes a `Host`**: `stt/<group>_routes.py` with a
+  `register(app, host)`, where `Host` names everything the routes use of the server, so a test can
+  build one. The settings and the session state go in as **functions, never values**. They are
+  hooked up in `attach_route_groups` (`stt/server/startup.py`). Flask is imported inside
+  `register`. The other routes are in `stt/server`.
+- **A test that reads the server's source uses `tests/server_source.py`**, and one that reads a
+  page uses `tests/template_source.py`. They put the parts back together, so a check cannot pass
+  just because the code it looks for has moved.
 - **Tests**: no fixed-time sleeps (wait on events/poll with deadline), deterministic, `tmp_path` for filesystem/sqlite, assert behavior rather than incidental values. Coverage target is 85% per logic module; the `stt/` package total deliberately includes untested IO-heavy code and understates the logic layer — don't add coverage omits.
 - **Service recordings never enter the repository.** A caption is verbatim congregation speech, often naming people present. Code is public — `stt/translation_replay.py` and its tests are in the repo and run everywhere. The material is not: session databases (`tests/fixtures/sessions/`), replay runs (`*.replay.json`), and the caption fixture (`tests/fixtures/real_captions.json`) are gitignored, and the cases needing them `pytest.skip` when absent so CI stays green. When a rule was found by a real caption, put a **constructed** caption of the same shape in the test and describe the real one in prose — the shape is what the test needs, and prose cannot be grepped back to a person.
 - **Captions never leave the machine in a support report.** The operator-facing diagnostic report (`/api/diagnostics/report`, built by `stt/diagnostics.py`) is **allowlist-only** in both directions: `LOG_TAGS` names the log tags it may quote and `CONFIG_FIELDS` the settings it may show. `logs/stt.log` is the worker's raw stdout and many tags print verbatim congregation speech, so **a new `print("[TAG] ...")` is invisible to the report until someone adds its tag deliberately** — that is the intended failure mode, the same deny-by-default rule as `stt/demo_guard.py`. Never convert either list to a denylist. The local LLM's load error is the one runtime string it carries (`LOCAL_LLM_FIELDS`, `summarise_local_llm`): it is printed once, when the first caption tries the model, so it is kept in `_local_llm_error` and shown in the report and in `/api/translation/status` (`llm_load_error`), where a read-only support helper can reach it without console access. The report is never uploaded; it downloads for the operator to read and share themselves.

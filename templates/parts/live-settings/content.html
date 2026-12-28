@@ -1,0 +1,554 @@
+        <section class="live-summary" aria-label="Session summary">
+            <div class="sum-card"><div class="sum-label">Microphone</div><div class="sum-value" id="sum_mic">—</div><div class="sum-sub">Selected input</div></div>
+            <div class="sum-card"><div class="sum-label">Language</div><div class="sum-value" id="sum_lang">—</div><div class="sum-sub">Transcription language</div></div>
+            <div class="sum-card"><div class="sum-label">Translation</div><div class="sum-value" id="sum_trans">—</div><div class="sum-sub" id="sum_trans_sub"></div></div>
+        </section>
+        <div class="main-content">
+            <!-- Settings Panel -->
+            <div class="settings-panel">
+                <h3>Transcription Settings</h3>
+
+                <!-- Audio Device Lock Warning -->
+                <div id="audio_device_lock_warning" style="display: none; background: var(--warning-bg); border: 1px solid var(--warning); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 12px;">
+                    <span style="color: var(--warning); font-weight: 600;">Live Transcription Running</span><br>
+                    <small style="color: var(--text-primary);">Audio device selection is locked. Stop transcription before changing audio input.</small>
+                </div>
+
+                <!-- Model Configuration -->
+                <div class="form-group">
+                    <div class="section-title">Model Configuration</div>
+                    <div style="background: var(--bg-card); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <span style="font-weight: 500; color: var(--text-primary);">Live Transcription Model:</span>
+                            <span id="live_model_status" style="font-size: 0.8em; color: var(--text-secondary);">Loading...</span>
+                        </div>
+
+                    </div>
+                    <small style="margin-top: 8px; display: block;">
+                        <strong>Tip:</strong> Use the <a href="/model-manager" style="color: var(--accent); text-decoration: none; font-weight: 500;">Model Manager</a> to download more models.
+                    </small>
+
+                    <!-- Model Configuration -->
+                    <div class="form-group" style="margin-top: 12px;">
+                            <div class="form-group" style="margin-bottom: 12px;">
+                                <label for="live_model_type">Model Type</label>
+                                <select id="live_model_type" onchange="updateLiveModelTypeUI()">
+                                    <option value="whisper">Whisper (OpenAI)</option>
+                                    <option value="faster_whisper">Faster Whisper (4-10x faster)</option>
+                                    <option value="downloaded">Downloaded Models</option>
+                                </select>
+                                <small>Choose between Whisper, Faster Whisper, or custom downloaded models</small>
+                            </div>
+
+                            <!-- Whisper-specific settings -->
+                            <div id="live_whisper_config" style="display: none;">
+                                <div class="form-group" style="margin-bottom: 12px;">
+                                    <label for="live_whisper_model_select">Whisper Model</label>
+                                    <select id="live_whisper_model_select">
+                                        <option value="">Loading downloaded models...</option>
+                                    </select>
+                                    <small>Download models from <a href="/model-manager" style="color: var(--accent);">Model Manager</a></small>
+                                </div>
+                            </div>
+
+                            <!-- Faster Whisper-specific settings -->
+                            <div id="live_faster_whisper_config" style="display: block;">
+                                <div class="form-group" style="margin-bottom: 12px;">
+                                    <label for="live_faster_whisper_model_select">Faster Whisper Model</label>
+                                    <select id="live_faster_whisper_model_select">
+                                        <option value="">Loading available models...</option>
+                                    </select>
+                                    <small>Only downloaded Faster Whisper models are shown</small>
+                                </div>
+                            </div>
+
+                            <!-- Downloaded models settings -->
+                            <div id="live_downloaded_config" style="display: none;">
+                                <div class="form-group" style="margin-bottom: 12px;">
+                                    <label for="live_downloaded_model_select">Select Downloaded Model</label>
+                                    <select id="live_downloaded_model_select">
+                                        <option value="">No models downloaded</option>
+                                    </select>
+                                    <small>Download models from <a href="/model-manager" style="color: var(--accent);">Model Manager</a></small>
+                                </div>
+                            </div>
+
+                    </div>
+                </div>
+
+                <!-- Audio Settings -->
+                <div class="form-group" style="margin-top: 12px;">
+                    <label for="audio_device">Audio Interface</label>
+                    <select id="audio_device" style="width: 100%; padding: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.9em;">
+                        <option value="">Loading devices...</option>
+                    </select>
+                    <small style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">
+                        Select your microphone/audio input device
+                    </small>
+                </div>
+
+                <div class="form-group" style="margin-top: 12px;">
+                    <label for="energy_threshold">Energy Threshold</label>
+                    <input type="number" id="energy_threshold" min="500" max="10000" step="100" value="3500" oninput="updateThresholdDisplay(this.value)">
+                </div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="loudness_normalization">
+                    <label for="loudness_normalization">Boost Quiet Audio Before Transcription</label>
+                </div>
+                <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Amplifies quiet input toward a target loudness before it reaches Whisper. Never clips; energy threshold and calibration still see raw levels</div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="phrase_timeout">Phrase Timeout</label>
+                        <span class="slider-value"><span id="phraseValue">2</span>s</span>
+                    </div>
+                    <input type="range" id="phrase_timeout" min="0.5" max="15" value="2" step="0.1" oninput="document.getElementById('phraseValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Time to wait after speech stops before finalizing transcription</div>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="same_output_threshold">Same Output Threshold</label>
+                        <span class="slider-value"><span id="sameOutputValue">7</span></span>
+                    </div>
+                    <input type="range" id="same_output_threshold" min="3" max="25" value="7" step="1" oninput="document.getElementById('sameOutputValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Number of repeated outputs before text is finalized. Lower = faster, Higher = more stable</div>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="early_release_passes">Early Release of Complete Sentences</label>
+                        <span class="slider-value"><span id="earlyReleaseValue">0</span></span>
+                    </div>
+                    <input type="range" id="early_release_passes" min="0" max="6" value="0" step="1" oninput="document.getElementById('earlyReleaseValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">0 = off. A sentence ending in . ? or ! is shown after this many repeats instead of waiting for the threshold above. 2 is faster, with shorter captions</div>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="fuzzy_duplicate_threshold">Fuzzy Duplicate Threshold</label>
+                        <span class="slider-value"><span id="fuzzyThresholdValue">0.85</span></span>
+                    </div>
+                    <input type="range" id="fuzzy_duplicate_threshold" min="0.5" max="1.0" value="0.85" step="0.05" oninput="document.getElementById('fuzzyThresholdValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Similarity threshold for detecting duplicate sentences. Higher = stricter matching</div>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="min_words">Minimum Words</label>
+                        <span class="slider-value"><span id="minWordsValue">0</span></span>
+                    </div>
+                    <input type="range" id="min_words" min="0" max="15" value="0" step="1" oninput="document.getElementById('minWordsValue').textContent = this.value">
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Minimum word count to save a segment. 0 = save all, higher = skip short fragments</div>
+                </div>
+
+                <!-- Language Selection -->
+                <div class="form-group" style="margin-top: 12px;">
+                    <label for="live_language">Language</label>
+                    <select id="live_language" style="width: 100%; padding: 8px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.9em;">
+                        <option value="auto">Auto Detect</option>
+                        <option value="en">English</option>
+                        <option value="es">Spanish</option>
+                        <option value="fr">French</option>
+                        <option value="de">German</option>
+                        <option value="it">Italian</option>
+                        <option value="pt">Portuguese</option>
+                        <option value="nl">Dutch</option>
+                        <option value="pl">Polish</option>
+                        <option value="ru">Russian</option>
+                        <option value="ja">Japanese</option>
+                        <option value="ko">Korean</option>
+                        <option value="zh">Chinese</option>
+                    </select>
+                    <small style="color: var(--text-secondary); font-size: 0.75em; margin-top: 3px; display: block;">Auto detect uses Whisper's language detection</small>
+                </div>
+
+                <!-- VAD Settings -->
+                <div class="checkbox-group">
+                    <input type="checkbox" id="vad_enabled" checked>
+                    <label for="vad_enabled">Enable VAD (Voice Activity Detection)</label>
+                </div>
+                <div id="vad_not_downloaded_warning" style="display: none; margin-top: 8px; padding: 10px; background: var(--danger-bg); border: 1px solid var(--danger); border-radius: var(--radius-sm);">
+                    <span style="color: var(--danger); font-size: 0.85em;">
+                        <strong>VAD model not downloaded.</strong>
+                        <a href="/model-manager" style="color: var(--info); text-decoration: underline;">Download it from the Model Manager</a> to enable Voice Activity Detection.
+                    </span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="vad_threshold">VAD Threshold</label>
+                        <span class="slider-value"><span id="vadValue">0.5</span></span>
+                    </div>
+                    <input type="range" id="vad_threshold" min="0.1" max="1.0" value="0.5" step="0.05" oninput="document.getElementById('vadValue').textContent = this.value">
+                    <details class="hint-details">
+                        <summary><span class="hint-icon">ⓘ</span> Lower = more sensitive · Higher = speech only</summary>
+                        <div class="hint-body">
+                            Minimum confidence (0.0–1.0) that audio contains speech before transcribing.<br>
+                            <strong>Lower</strong> (0.3) = more sensitive, catches quiet speech but may transcribe noise.<br>
+                            <strong>Higher</strong> (0.7) = stricter, only clear speech, filters out most non-speech.
+                        </div>
+                    </details>
+                </div>
+
+                <!-- Music / Speech Detection (PANNs) -->
+                <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border);">
+                    <span class="section-label">Music / Speech Detection</span>
+                    <small style="color: var(--text-secondary); font-size: 0.75em; display: block; margin-bottom: 12px;">
+                        Uses PANNs to label each segment as Speaking / Music / Quiet. Runs before VAD.
+                    </small>
+                </div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="std_enabled" checked>
+                    <label for="std_enabled">Enable PANNs music detection</label>
+                </div>
+                <div id="panns_not_downloaded_warning" style="display: none; margin-top: 8px; padding: 10px; background: var(--danger-bg); border: 1px solid var(--danger); border-radius: var(--radius-sm);">
+                    <span style="color: var(--danger); font-size: 0.85em;">
+                        <strong>PANNs model not downloaded.</strong>
+                        <a href="/model-manager" style="color: var(--info); text-decoration: underline;">Download it from the Model Manager</a> to enable music detection. Until then, detection falls back to the basic Whisper heuristic.
+                    </span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="music_prob_threshold">Music Sensitivity</label>
+                        <span class="slider-value"><span id="musicProbValue">0.5</span></span>
+                    </div>
+                    <input type="range" id="music_prob_threshold" min="0.1" max="0.9" value="0.5" step="0.05" oninput="document.getElementById('musicProbValue').textContent = this.value">
+                    <details class="hint-details">
+                        <summary><span class="hint-icon">ⓘ</span> Lower = block more music · Higher = let more through</summary>
+                        <div class="hint-body">
+                            Music/singing probability above which audio is classified Music.<br>
+                            <strong>Lower</strong> = more audio labeled Music. <strong>Higher</strong> = stricter threshold.<br>
+                            Music is always transcribed; lines from Music-labeled audio are hidden (restorable on /corrections) unless <strong>Show transcribed music</strong> is enabled.
+                        </div>
+                    </details>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="smoothing_window">Detection Smoothing</label>
+                        <span class="slider-value"><span id="smoothingValue">4</span></span>
+                    </div>
+                    <input type="range" id="smoothing_window" min="1" max="10" value="4" step="1" oninput="document.getElementById('smoothingValue').textContent = this.value">
+                    <details class="hint-details">
+                        <summary><span class="hint-icon">ⓘ</span> Higher = steadier label, slower to react</summary>
+                        <div class="hint-body">
+                            How many recent detections to average before committing to a label.<br>
+                            <strong>Higher</strong> = steadier, less choppy switching. <strong>Lower</strong> = faster to react to changes.
+                        </div>
+                    </details>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <label for="panns_device">PANNs Device</label>
+                    </div>
+                    <select id="panns_device" style="width: 100%; padding: 8px; border-radius: var(--radius-sm); background: var(--bg-base); color: var(--text-primary); border: 1px solid var(--border);">
+                        <option value="cpu">CPU (recommended — spares GPU VRAM)</option>
+                        <option value="cuda">GPU (CUDA)</option>
+                    </select>
+                </div>
+
+                <div class="checkbox-group" style="margin-top: 8px;">
+                    <input type="checkbox" id="transcribe_detected_music">
+                    <label for="transcribe_detected_music">Show transcribed music in the transcript</label>
+                </div>
+                <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Music is always transcribed. When off, its lines are hidden and marked "Transcribe detected music not enabled" on /corrections, where they can be restored</div>
+
+                <!-- Advanced Whisper Decoding -->
+                <details class="section-collapse">
+                    <summary>
+                        <div>
+                            <div class="section-collapse-label">Advanced Whisper Decoding</div>
+                            <div class="section-collapse-sub">Fine-tune quality vs speed · defaults work for most live use</div>
+                        </div>
+                        <span class="section-collapse-chevron">▼</span>
+                    </summary>
+                    <div class="section-collapse-body">
+
+                        <div class="slider-container">
+                            <div class="slider-label">
+                                <label for="beam_size">Beam Size</label>
+                                <span class="slider-value"><span id="beamSizeValue">3</span></span>
+                            </div>
+                            <input type="range" id="beam_size" min="1" max="5" value="3" step="1" oninput="document.getElementById('beamSizeValue').textContent = this.value">
+                            <details class="hint-details">
+                                <summary><span class="hint-icon">ⓘ</span> 3 = balanced (recommended) · 1 = fastest · 5 = highest quality</summary>
+                                <div class="hint-body">
+                                    Search breadth for transcription candidates.<br>
+                                    <strong>1</strong> = Greedy/Fast — fastest, fallback for weak CPUs.<br>
+                                    <strong>3</strong> = Balanced — recommended default for live.<br>
+                                    <strong>5</strong> = Thorough/Slow — best quality, slower processing.
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="slider-container">
+                            <div class="slider-label">
+                                <label for="temperature">Temperature</label>
+                                <span class="slider-value"><span id="temperatureValue">0.0</span></span>
+                            </div>
+                            <input type="range" id="temperature" min="0" max="1.0" value="0.0" step="0.1" disabled oninput="document.getElementById('temperatureValue').textContent = this.value">
+                            <details class="hint-details">
+                                <summary><span class="hint-icon">ⓘ</span> Locked at 0.0 for live transcription</summary>
+                                <div class="hint-body">
+                                    Nonzero temperature makes each re-transcription pass vary, so segments
+                                    never repeat identically and never finalize — no lines would save.
+                                    Live mode therefore always runs deterministic (0.0).
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="slider-container">
+                            <div class="slider-label">
+                                <label for="compression_ratio">Compression Ratio Threshold</label>
+                                <span class="slider-value"><span id="compressionRatioValue">2.4</span></span>
+                            </div>
+                            <input type="range" id="compression_ratio" min="1.0" max="3.0" value="2.4" step="0.1" oninput="document.getElementById('compressionRatioValue').textContent = this.value">
+                            <details class="hint-details">
+                                <summary><span class="hint-icon">ⓘ</span> Lower = reject more repetition · Higher = allow more</summary>
+                                <div class="hint-body">
+                                    Rejects transcriptions that contain too much repetition (hallucination signal).<br>
+                                    <strong>Lower</strong> (1.5–1.8) = Stricter, rejects repetitive text.<br>
+                                    <strong>Higher</strong> (2.4–3.0) = Permissive, allows more repetition.
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="slider-container">
+                            <div class="slider-label">
+                                <label for="no_speech_threshold">No-Speech Threshold</label>
+                                <span class="slider-value"><span id="noSpeechValue">0.6</span></span>
+                            </div>
+                            <input type="range" id="no_speech_threshold" min="0.1" max="1.0" value="0.6" step="0.05" oninput="document.getElementById('noSpeechValue').textContent = this.value">
+                            <details class="hint-details">
+                                <summary><span class="hint-icon">ⓘ</span> 0.6 = balanced (recommended) · lower = keep more borderline audio</summary>
+                                <div class="hint-body">
+                                    Probability threshold for treating a segment as silence and discarding it.<br>
+                                    <strong>Lower</strong> (0.2–0.5) = Keeps more borderline/quiet segments.<br>
+                                    <strong>Higher</strong> (0.7–1.0) = Discards segments more aggressively as non-speech.
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="slider-container">
+                            <div class="slider-label">
+                                <label for="logprob_threshold">Log Probability Threshold</label>
+                                <span class="slider-value"><span id="logprobValue">-1.0</span></span>
+                            </div>
+                            <input type="range" id="logprob_threshold" min="-1.0" max="0.0" value="-1.0" step="0.1" oninput="document.getElementById('logprobValue').textContent = this.value">
+                            <details class="hint-details">
+                                <summary><span class="hint-icon">ⓘ</span> Higher = only high-confidence text · Lower = accept more</summary>
+                                <div class="hint-body">
+                                    Rejects transcriptions with low confidence scores.<br>
+                                    <strong>Higher</strong> (−0.3 to 0.0) = Stricter, only high-confidence output.<br>
+                                    <strong>Lower</strong> (−1.0 to −0.7) = Permissive, accepts lower-confidence text.
+                                </div>
+                            </details>
+                        </div>
+
+                    </div>
+                </details>
+
+                <!-- Performance Settings -->
+                <div class="checkbox-group">
+                    <input type="checkbox" id="use_gpu" checked>
+                    <label for="use_gpu">Use GPU for Transcription</label>
+                </div>
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">GPU for Whisper only. Translation GPU is configured on the /translation page</div>
+
+                <!-- Real-Time Corrections Settings -->
+                <div style="border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px;">
+                    <span class="section-label" style="margin-bottom: 12px;">Real-Time Corrections</span>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="corrections_enabled" checked>
+                        <label for="corrections_enabled">Enable corrections features</label>
+                    </div>
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Powers the /corrections page. Enables word-level confidence scores, confidence highlighting, and translation alternatives (adds latency)</div>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="confidence_highlighting" checked>
+                        <label for="confidence_highlighting">Confidence highlighting</label>
+                    </div>
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Highlights low-confidence words in orange (adds ~10-20% latency)</div>
+
+                    <div class="slider-container">
+                        <div class="slider-label">
+                            <label for="confidence_threshold">Confidence Threshold</label>
+                            <span class="slider-value"><span id="confidenceThresholdValue">0.7</span></span>
+                        </div>
+                        <input type="range" id="confidence_threshold" min="0.3" max="0.95" value="0.7" step="0.05"
+                               oninput="document.getElementById('confidenceThresholdValue').textContent = this.value">
+                        <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px;">Words below this score are flagged for review</div>
+                    </div>
+
+                </div>
+
+                <!-- Custom Dictionary -->
+                <!-- Named so the unsaved-changes tracker can tell a glossary
+                     edit from the rest: it saves to a different endpoint. -->
+                <div id="dictionary-settings-section" style="border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px;">
+                    <span class="section-label" style="margin-bottom: 12px;">Custom Dictionary</span>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="nllb_glossary_enabled" data-a-controlled="glossary" checked>
+                        <label for="nllb_glossary_enabled">Glossary post-processing (NLLB &amp; MADLAD)</label>
+                    </div>
+                    <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Replaces translated terms using glossary mappings after translation</div>
+
+                    <div class="form-group" style="margin-top: 12px;">
+                        <label for="glossary_list" style="font-size: 0.85em;">Glossary (source=target, one per line)</label>
+                        <textarea id="glossary_list" data-a-controlled="glossary" rows="4" placeholder="Add translation term mappings...&#10;e.g. neural network=red neuronal&#10;machine learning=aprendizaje automatico"
+                                  style="width: 100%; padding: 6px 8px; background: var(--bg-base); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.85em; resize: vertical;"></textarea>
+                        <small style="color: var(--text-muted); font-size: 0.75em;">Applied when translating to the target language</small>
+                    </div>
+
+                    <button onclick="saveDictionary()" class="btn-save" style="margin-top: 8px;">Save Dictionary</button>
+                </div>
+
+                <!-- Action Buttons -->
+                <button id="main-save-btn" onclick="saveSettings()" class="btn-save">Save Settings</button>
+                <button onclick="resetConfig()" class="btn-save btn-danger">Reset to Default</button>
+                <button onclick="startCalibration()" class="btn-save btn-secondary">Calibrate Settings</button>
+
+            </div>
+
+            <!-- Live Preview Panel -->
+            <div class="preview-panel">
+                <!-- Alert Display -->
+                <div id="alert_message" class="alert"></div>
+
+                <!-- Status Card -->
+                <div class="status-card" role="region" aria-label="Transcription status">
+                    <div class="status-header">
+                        <div class="status-title">Transcription Status</div>
+                        <div id="status_indicator" class="status-indicator stopped" aria-hidden="true"></div>
+                    </div>
+                    <div class="status-info">
+                        <div class="status-item">
+                            <div class="status-label">Status</div>
+                            <div id="status_text" class="status-value" aria-live="polite" aria-atomic="true">STOPPED</div>
+                        </div>
+                        <div class="status-item">
+                            <div class="status-label">Message</div>
+                            <div id="status_message" class="status-value" style="font-size: 0.9em;" aria-live="polite" aria-atomic="true">Ready</div>
+                        </div>
+                        <div class="status-item">
+                            <div class="status-label">Model</div>
+                            <div id="status_model" class="status-value" style="font-size: 0.9em; color: var(--text-muted);">Not loaded</div>
+                        </div>
+                    </div>
+                    <div class="control-buttons">
+                        <button id="btn_start" class="control-btn btn-start" onclick="startTranscription()">
+                            Start
+                        </button>
+                        <button id="btn_stop" class="control-btn btn-stop" onclick="stopTranscription()" disabled>
+                            Stop
+                        </button>
+                        <button id="btn_reset_session" class="control-btn" onclick="resetSession()" disabled>
+                            New Session
+                        </button>
+                        <button id="btn_clear_display" class="control-btn" onclick="clearAllScreens()" disabled
+                                title="Wipe the captions on every screen, ChurchPresenter included. The recording continues in the same session file.">
+                            Clear Screens
+                        </button>
+                        <button id="btn_force_reset" class="control-btn btn-force-reset" onclick="forceResetTranscription()">
+                            Force Reset
+                        </button>
+                    </div>
+
+                    <!-- Getting-started checklist: the prerequisites for Start.
+                         Populated by renderSetupChecklist() from the status poll;
+                         collapses to a "Ready" line once both steps pass. -->
+                    <div id="setup_checklist" style="margin-top: 12px; display: none;">
+                        <div style="font-size: 0.85em; color: var(--text-muted); margin-bottom: 6px;">Before you can start:</div>
+                        <div id="setup_row_model" style="display: flex; align-items: center; gap: 8px; padding: 4px 0;">
+                            <span class="setup-mark" style="font-size: 1.1em;">☐</span>
+                            <span style="flex: 1;">Download &amp; select a model <span style="color: var(--text-muted); font-size: 0.85em;">(faster-whisper recommended — lighter)</span></span>
+                            <a href="/model-manager" class="btn-save btn-secondary" style="padding: 4px 10px; width: auto; margin: 0; font-size: 0.85em;">Model Manager</a>
+                        </div>
+                        <div id="setup_row_mic" style="display: flex; align-items: center; gap: 8px; padding: 4px 0;">
+                            <span class="setup-mark" style="font-size: 1.1em;">☐</span>
+                            <span style="flex: 1;">Select a microphone</span>
+                            <button type="button" onclick="document.getElementById('audio_device')?.scrollIntoView({behavior:'smooth',block:'center'}); document.getElementById('audio_device')?.focus();" class="btn-save btn-secondary" style="padding: 4px 10px; width: auto; margin: 0; font-size: 0.85em;">Choose</button>
+                        </div>
+                    </div>
+                    <div id="setup_ready" style="margin-top: 12px; display: none; color: var(--success); font-weight: 600;">✓ Ready — you can start transcription</div>
+                </div>
+
+                <!-- Audio Visualization -->
+                <div class="volume-meter">
+                    <div class="section-title">Audio Level Monitor</div>
+
+                    <!-- Stats Bar -->
+                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                        <div style="background: var(--bg-elevated); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); text-align: center;">
+                            <div style="font-size: 0.75em; color: var(--text-muted); margin-bottom: 4px;">CURRENT / PEAK</div>
+                            <div style="font-size: 1.4em; font-weight: 700;">
+                                <span id="volume_current" style="color: var(--accent);">0</span>
+                                <span style="color: var(--text-muted);"> / </span>
+                                <span id="volume_peak" style="color: var(--success);">0</span>
+                            </div>
+                        </div>
+                        <div style="background: var(--bg-elevated); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); text-align: center;">
+                            <div style="display: flex; justify-content: center; align-items: center; gap: 6px; margin-bottom: 4px;">
+                                <span style="font-size: 0.75em; color: var(--text-muted);">TYPE</span>
+                                <div id="detection_mode" title="Which detector is producing this label" style="font-size: 0.6em; font-weight: 700; letter-spacing: 0.04em; padding: 1px 6px; border-radius: var(--radius-sm); display: none;"></div>
+                            </div>
+                            <div id="volume_status" style="font-size: 0.9em; font-weight: 600; color: var(--text-muted);">Waiting</div>
+                            <div id="audio_tag_display" style="font-size: 0.75em; color: var(--text-secondary); margin-top: 3px; display: none;"></div>
+                        </div>
+                        <div style="background: var(--bg-elevated); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); text-align: center;">
+                            <div style="font-size: 0.75em; color: var(--text-muted); margin-bottom: 4px;">RUNNING FOR</div>
+                            <div id="running_timer" style="color: var(--accent); font-size: 1.4em; font-weight: 700;">--:--</div>
+                        </div>
+                    </div>
+
+                    <!-- File-playback duration trackbar (shown only while a
+                         "Test Audio File" is the source; read-only progress, not
+                         a scrubber — the live pipeline can't be seeked). -->
+                    <div id="playback_trackbar" style="display: none; background: var(--bg-elevated); padding: 12px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                            <span style="font-size: 0.85em; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">🎵 <span id="playback_source">file</span></span>
+                            <span style="font-size: 0.8em; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap;"><span id="playback_elapsed">0:00</span> / <span id="playback_total">--:--</span></span>
+                        </div>
+                        <div style="height: 8px; background: var(--overlay-active); border-radius: 999px; overflow: hidden;">
+                            <div id="playback_fill" style="height: 100%; width: 0%; background: var(--accent); border-radius: 999px; transition: width 0.25s linear;"></div>
+                        </div>
+                    </div>
+
+                    <!-- Oscilloscope-style Timeline -->
+                    <div style="background: var(--bg-elevated); padding: 16px; border-radius: var(--radius-sm); border: 1px solid var(--border);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <span style="color: var(--text-primary); font-size: 0.9em; font-weight: 600;">Audio Level Timeline (Last 60s)</span>
+                            <span style="color: var(--text-muted); font-size: 0.75em;">Activation Threshold: <span id="threshold_display" style="color: var(--accent); font-weight: 600;">3500</span></span>
+                        </div>
+                        <canvas id="audio_timeline" width="1200" height="180" style="width: 100%; height: 180px; background: var(--bg-base); border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: 8px;" role="img" aria-label="Audio level timeline — last 60 seconds of audio energy with activation threshold marker">Audio level visualization — last 60 seconds</canvas>
+                        <div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.7em; color: var(--text-muted);">
+                            <span>< 60s ago</span>
+                            <span>30s ago</span>
+                            <span>Now ></span>
+                        </div>
+                    </div>
+                </div>
+
+<!-- Transcription Preview -->
+                <div class="transcription-preview">
+                    <div class="section-title">Live Transcription</div>
+                    <div id="transcription_preview" class="preview-content">
+                        <p style="color: var(--text-muted); text-align: center; margin: 100px 0;">Connecting to transcription service...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="unsaved-bar" class="unsaved-bar" role="status" aria-live="polite">
+            <div class="unsaved-bar-inner">
+                <span class="unsaved-dot" aria-hidden="true"></span>
+                <span class="unsaved-label">Unsaved changes</span>
+                <button onclick="saveDirtySections()" class="btn-save unsaved-save">Save</button>
+            </div>
+        </div>

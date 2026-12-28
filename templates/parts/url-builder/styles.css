@@ -1,0 +1,179 @@
+        .url-builder-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            min-height: 100%;
+        }
+
+        .preset-buttons {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .preset-btn {
+            padding: 8px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+            font-size: 0.8em;
+            text-align: center;
+        }
+
+        .preset-btn:hover {
+            transform: translateY(-1px);
+        }
+
+        .color-input-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .color-input-group input[type="color"] {
+            width: 40px;
+            height: 30px;
+            border: 2px solid var(--border);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            padding: 2px;  /* trim the browser's default internal swatch padding */
+        }
+        /* Remove the native swatch's own padding/border so the colour fills the box */
+        .color-input-group input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        .color-input-group input[type="color"]::-webkit-color-swatch {
+            border: none;
+            border-radius: calc(var(--radius-sm) - 2px);
+        }
+        .color-input-group input[type="color"]::-moz-color-swatch {
+            border: none;
+            border-radius: calc(var(--radius-sm) - 2px);
+        }
+
+        .color-input-group input[type="text"] {
+            flex: 1;
+        }
+
+        .url-output {
+            display: flex;
+            gap: 8px;
+            margin-top: 15px;
+        }
+
+        .url-output input {
+            flex: 1;
+            background: var(--bg-base);
+            border: 2px solid var(--border);
+            color: var(--text-primary);
+            padding: 8px 10px;
+            font-family: monospace;
+            font-size: 0.8em;
+            cursor: pointer;
+            border-radius: var(--radius-sm);
+        }
+
+        .url-output input:focus-visible {
+            outline: none;
+            background: var(--bg-card);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        .url-output button,
+        #profilesList button {
+            padding: 8px 12px;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-weight: 500;
+            cursor: pointer;
+            font-size: 0.8em;
+            background: var(--accent);
+            color: white;
+            transition: background-color 0.3s, color 0.3s, border-color 0.3s;
+        }
+
+        .url-output button:hover,
+        #profilesList button:hover {
+            background: var(--accent-hover);
+        }
+
+        .preview-section {
+            background: var(--bg-card);
+            border: 1px solid var(--accent);
+            padding: 16px;
+            border-radius: 8px;
+            position: sticky;
+            top: 20px;
+            z-index: 10;
+            margin-bottom: 20px;
+            max-width: 100%;
+        }
+
+        .preview-section h3 {
+            color: var(--text-primary);
+            font-size: 1em;
+            margin-bottom: 12px;
+        }
+
+        .preview-text {
+            min-height: 100px;
+            max-height: 300px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            border-radius: 6px;
+            transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+            padding: 15px;
+            border: 2px solid var(--border);
+            background: var(--bg-base);
+            color: var(--text-primary);
+        }
+
+        @media (max-width: 1024px) {
+            .main-content {
+                flex-direction: column;
+                padding: 20px;
+            }
+
+            .settings-panel {
+                flex: none;
+                width: 100%;
+                height: auto;
+            }
+
+            .url-builder-panel {
+                width: 100%;
+            }
+
+            .preview-section {
+                position: static;
+                width: 100%;
+                margin-top: 20px;
+                max-width: 100%;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .preset-buttons {
+                grid-template-columns: 1fr;
+            }
+
+            .url-output {
+                flex-direction: column;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .preset-btn,
+            .preset-btn:hover,
+            .preview-text {
+                transition: none;
+                transform: none;
+            }
+        }
+
+        /* Design: preview, then link, then profiles */
+        .url-builder-panel > .preview-section { order: -1; }
+        .url-builder-panel > .settings-card:first-of-type { order: 1; }

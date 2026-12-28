@@ -1,0 +1,571 @@
+        <div class="main-content">
+            <!-- Settings Panel -->
+            <div class="settings-panel">
+                <h3>Live Translation Settings</h3>
+
+                <!-- Alert Display -->
+                <div id="alert_message" class="alert" role="alert" aria-live="assertive"></div>
+
+                <!-- Enable/Disable Translation -->
+                <div class="checkbox-group">
+                    <input type="checkbox" id="trans_enabled" onchange="toggleTranslation()">
+                    <label for="trans_enabled">Enable Live Translation</label>
+                </div>
+
+                <hr class="divider">
+
+                <div class="form-group">
+                    <div style="background: var(--bg-card); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--accent);">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-weight: 500; color: var(--text-primary);">Target Language:</span>
+                            <span id="target_language_label" style="font-size: 0.8em; color: var(--text-secondary);">English</span>
+                        </div>
+                    </div>
+                    <select id="target_language" style="display:none;">
+                        <!-- Populated dynamically -->
+                    </select>
+                    <small style="margin-top: 8px; display: block;">Use <strong>Quick Language Selection</strong> below to change</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="source_language">Source Language</label>
+                    <select id="source_language" data-a-controlled="language">
+                        <option value="auto">Auto (use audio language setting)</option>
+                        <!-- Additional languages populated dynamically -->
+                    </select>
+                    <small>Leave as Auto unless source differs from transcription</small>
+                </div>
+
+                <hr class="divider">
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translate_in_progress">
+                    <label for="translate_in_progress">Translate In-Progress Text</label>
+                </div>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    Also translate text being typed (may cause flicker)
+                </small>
+
+                <div id="nllb_remote_section">
+                <div id="local_translation_settings">
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translation_use_gpu" checked>
+                    <label for="translation_use_gpu">Use GPU for Translation</label>
+                </div>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    Disable to run NLLB on CPU, freeing GPU VRAM for Whisper
+                </small>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translation_use_fp16">
+                    <label for="translation_use_fp16">Half precision (fp16) on GPU</label>
+                </div>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    Faster and uses ~half the VRAM (GPU only). MPS fp16 can occasionally garble output — turn off if translations look wrong. Reloads the model.
+                </small>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="translation_use_ctranslate2" onchange="syncCt2Fp16()">
+                    <label for="translation_use_ctranslate2">Use CTranslate2 (int8)</label>
+                </div>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    int8 CPU inference for NLLB &amp; MADLAD — much smaller/faster (e.g. MADLAD-3B in ~3&nbsp;GB), recommended for low-RAM machines like a 16&nbsp;GB Mac. Converts the model to int8 once on first use (a one-time step that briefly needs ~model-size RAM). No Apple Metal — runs CPU int8 there. Reloads the model.
+                </small>
+                </div>
+
+                <hr class="divider">
+
+                <!-- Remote Translation Server -->
+                <div style="margin-bottom: 10px;">
+                    <p style="font-weight: 500; color: var(--text-primary); font-size: 0.85em; margin: 0;">Remote Translation Server</p>
+                </div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="remote_translation_enabled">
+                    <label for="remote_translation_enabled">Offload translation to another machine</label>
+                </div>
+                <small id="remote_offload_hint" style="display:none; color: var(--warning); font-size: 0.75em; margin: -4px 0 8px 22px;">
+                    Disabled — this machine is serving paired clients. Unpair all clients to enable offloading.
+                </small>
+                <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                    Send text to another PC running this app with translation enabled
+                </small>
+                <div id="remote_translation_fields" style="display:none; margin-bottom: 10px;">
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <label for="remote_translation_endpoint">Machine B URL</label>
+                        <input type="text" id="remote_translation_endpoint" placeholder="http://192.168.X.X:80" style="width: 100%; box-sizing: border-box; padding: 6px 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); font-size: 0.9em;">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <label for="remote_translation_fallback">If Machine B is unreachable</label>
+                        <select id="remote_translation_fallback" style="width: 100%; box-sizing: border-box; padding: 6px 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); font-size: 0.9em;">
+                            <option value="skip">Skip translation (show original text)</option>
+                            <option value="local">Fall back to local translation</option>
+                        </select>
+                        <small id="local_fallback_warning" style="display:none; margin-top:4px; color: var(--warning); font-size: 0.75em;"></small>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <label>Machine B</label>
+                        <small style="display:block; margin-top:4px; color: var(--text-secondary); font-size: 0.75em;">Machine B runs its <strong>own</strong> engine, model and precision — set those on Machine B. This machine sends text and shows what comes back.</small>
+                        <div id="remote_b_status" style="margin-top:8px; padding:6px 10px; background: var(--bg-elevated); border:1px solid var(--border); border-radius:4px; font-size:0.8em; color: var(--text-secondary);">Machine B status will appear here.</div>
+                        <button type="button" onclick="refreshRemoteBStatus()" class="secondary" style="margin-top:6px; padding:3px 10px; font-size:0.75em; width:auto;">↻ Refresh Machine B status</button>
+                    </div>
+                    <div class="checkbox-group" style="margin-bottom: 8px;">
+                        <input type="checkbox" id="remote_sync_dictionary" checked>
+                        <label for="remote_sync_dictionary">Keep Machine B's dictionary in sync</label>
+                    </div>
+                    <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                        Push glossary/dictionary edits to Machine B immediately so it doesn't translate with a stale glossary.
+                    </small>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px;">
+                        <button id="request_pairing_btn" onclick="requestPairing()" class="btn-save btn-primary" style="margin: 0; padding: 6px 14px;">Request Pairing</button>
+                        <span id="pair_status_text" style="font-size: 0.85em; color: var(--text-secondary);"></span>
+                    </div>
+                    <div id="pair_code_entry" style="display:none; margin-top: 8px; padding: 10px; background: var(--success-bg); border: 1px solid var(--success); border-radius: var(--radius-sm);">
+                        <div style="margin-bottom: 6px; font-size: 0.85em;">Enter the code shown on Machine B's Translations tab:</div>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <input type="text" id="pair_code_input" maxlength="6" placeholder="123456"
+                                   style="width: 110px; text-align: center; font-size: 1.4em; letter-spacing: 0.25em; padding: 4px 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary);">
+                            <button onclick="confirmPairing()" class="btn-save btn-primary" style="margin: 0; padding: 6px 14px;">Confirm</button>
+                        </div>
+                    </div>
+                </div>
+                </div><!-- /nllb_remote_section -->
+
+                <hr class="divider">
+
+                <div class="form-group">
+                    <label for="translation_method">Translation Method</label>
+                    <select id="translation_method" onchange="onTranslationMethodChange()">
+                        <option value="nllb">NLLB Model (any language)</option>
+                        <option value="madlad">MADLAD-400 (Google, any language)</option>
+                        <option value="llm">LLM (instruction model, best terminology)</option>
+                        <option value="whisper_translate">Whisper Translate (English only)</option>
+                        <option value="whisper_forced_lang">Whisper Forced Language (Experimental)</option>
+                    </select>
+                    <small id="translation_method_hint" style="color: var(--text-secondary); font-size: 0.75em;">NLLB and MADLAD use a separate model (MADLAD-400 is larger, broader coverage). An LLM needs a GGUF or an endpoint, and is the only method that can be told the subject matter. Whisper methods reuse the transcription model (no extra VRAM).</small>
+                </div>
+
+                <div id="whisper_translate_warning" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                    <small style="color: #ffcc00; font-size: 0.8em;">Whisper Translate only supports English as target language. Whisper runs twice per audio chunk (transcribe + translate).</small>
+                </div>
+                <div id="whisper_forced_warning" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                    <small style="color: #ff9900; font-size: 0.8em;">Experimental: Forces Whisper to output in the target language. Quality varies by language pair. Whisper runs twice per audio chunk.</small>
+                </div>
+
+                <!-- LLM translation. Unlike an NMT model an LLM can be told the
+                     domain ("render biblical terminology as English Bibles do"),
+                     which fixes a class of error no decoding parameter reaches. -->
+                <div id="llm_settings_group" style="display:none;">
+                    <div id="llm_unavailable_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                        <small style="color: #ffcc00; font-size: 0.8em;">
+                            <strong>llama-cpp-python is not installed</strong>, so the in-process
+                            provider cannot run here. Captions will fall back to the NMT model.
+                            Install it with <code>pip install llama-cpp-python</code>, or use the
+                            Endpoint provider to reach a server on another machine.
+                        </small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llm_provider">Provider</label>
+                        <select id="llm_provider" onchange="onLlmProviderChange()">
+                            <option value="local">Local (in-process GGUF — no server needed)</option>
+                            <option value="endpoint">Endpoint (any OpenAI-compatible server)</option>
+                        </select>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">Local runs a GGUF in this process — no extra installer, service or port. Endpoint talks to Ollama, llama-server, LM Studio, vLLM or a hosted API.</small>
+                    </div>
+
+                    <div id="llm_local_fields">
+                        <div class="form-group">
+                            <label for="llm_gguf_repo">GGUF Model</label>
+                            <select id="llm_gguf_repo" onchange="onLlmGgufRepoChange()">
+                                <!-- Populated from downloaded GGUF models -->
+                            </select>
+                            <small style="color: var(--text-secondary); font-size: 0.75em;">Downloaded GGUF models. Add more from the <a href="/model-manager">Model Manager</a>.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="llm_gguf_file">Quantisation</label>
+                            <select id="llm_gguf_file">
+                                <!-- Populated from the files in the selected repo -->
+                            </select>
+                            <small style="color: var(--text-secondary); font-size: 0.75em;">Q4_K_M is the usual balance of size and quality.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="llm_n_gpu_layers">GPU Layers</label>
+                            <input type="text" id="llm_n_gpu_layers" placeholder="auto" style="width:100%;">
+                            <small style="color: var(--text-secondary); font-size: 0.75em;">"auto" = all layers when an accelerator is present, none otherwise. 0 = CPU only (works everywhere; a caption is short). On an NVIDIA box already running Whisper, offloading all layers has been seen to crash the process — prefer the Endpoint provider there.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="llm_n_ctx">Context Size: <span id="llmNCtxValue">2048</span></label>
+                            <input type="range" id="llm_n_ctx" min="512" max="8192" value="2048" step="512"
+                                   oninput="document.getElementById('llmNCtxValue').textContent = this.value"
+                                   style="width:100%;">
+                        </div>
+                    </div>
+
+                    <div id="llm_endpoint_fields" style="display:none;">
+                        <div class="form-group">
+                            <label for="llm_endpoint">Endpoint URL</label>
+                            <input type="text" id="llm_endpoint" placeholder="http://192.168.1.50:11434/api/chat" style="width:100%;">
+                            <small style="color: var(--text-secondary); font-size: 0.75em;">The full chat URL: Ollama <code>/api/chat</code>, OpenAI-compatible <code>/v1/chat/completions</code>.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="llm_model">Model Name</label>
+                            <input type="text" id="llm_model" placeholder="qwen2.5:7b-instruct" style="width:100%;"
+                                   oninput="refreshLlmPromptStyleNotice()">
+                        </div>
+                        <div class="form-group">
+                            <label for="llm_api_key">API Key <span style="color: var(--text-secondary); font-weight: normal;">(optional)</span></label>
+                            <input type="password" id="llm_api_key" autocomplete="off" style="width:100%;">
+                            <small style="color: var(--text-secondary); font-size: 0.75em;">Sent as a bearer token. Leave empty for a local server.</small>
+                        </div>
+                    </div>
+
+                    <!-- Two kinds of model, instructed in incompatible ways. A chat
+                         model is taught the service's terminology by the prompt below;
+                         a TranslateGemma reads four fields and no instructions at all,
+                         so choosing it turns that prompt — and the corrective retry —
+                         off. Auto reads the model name and is right for both. -->
+                    <div class="form-group">
+                        <label for="llm_prompt_style">Prompt Format</label>
+                        <select id="llm_prompt_style" onchange="onLlmPromptStyleChange()">
+                            <option value="auto">Auto — detect from the model name</option>
+                            <option value="chat">Chat — system prompt + caption (Gemma, Qwen, Aya)</option>
+                            <option value="translategemma">TranslateGemma — translation fields, no prompt</option>
+                        </select>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">
+                            TranslateGemma translates better out of the box — the 12B beats the
+                            Gemma 3 27B baseline on WMT24++ — but Google states it does not support
+                            system prompts or instructions, so the terminology prompt below is not
+                            sent under that format and a rejected caption is not retried.
+                        </small>
+                    </div>
+
+                    <!-- What happens to the ~1% of captions the LLM declines — a timeout,
+                         a transport error, or a reply that fails validation. This decides
+                         whether several GB of NMT weights are ever loaded, and until now it
+                         could only be set by hand-editing config.json. -->
+                    <div class="form-group">
+                        <label for="llm_fallback">If the LLM declines a caption</label>
+                        <select id="llm_fallback">
+                            <option value="nmt">Use the fallback model (NLLB/MADLAD)</option>
+                            <option value="skip">Show the original text — no fallback weights in memory</option>
+                        </select>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">
+                            The fallback model loads on the first declined caption and stays resident
+                            for the session — several GB to serve roughly one caption in a hundred.
+                            "Show the original text" never loads it, which on a memory-bound machine
+                            is the room a larger and better LLM needs. Choosing <strong>None</strong>
+                            in the Fallback model dropdown below has the same practical effect.
+                        </small>
+                    </div>
+
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="llm_retry_on_reject" checked>
+                        <label for="llm_retry_on_reject">Retry once when a caption fails validation</label>
+                    </div>
+                    <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
+                        Asks the model again with the broken rule named, before falling back. The LLM
+                        usually had the caption nearly right and broke one rule, and the fallback model
+                        is not the better answer for it. Costs a second call only on the captions that
+                        are rejected; never attempted after a timeout, and not available under the
+                        TranslateGemma prompt format.
+                    </small>
+
+                    <button onclick="testLlmConnection()" class="btn-save" id="llm_test_btn">Test Translation</button>
+                    <div id="llm_test_result" style="display:none; margin-top: 8px; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.8em;"></div>
+
+                    <hr class="divider">
+
+                    <!-- The single highest-value control here: the prompt is what
+                         teaches the model the service's terminology, and it is the
+                         reason an LLM beats an NMT model on this material. -->
+                    <div class="form-group">
+                        <label for="llm_system_prompt">System Prompt</label>
+                        <textarea id="llm_system_prompt" rows="10" style="width:100%; font-family: inherit; font-size: 0.85em;" placeholder="Loading the prompt..."></textarea>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">
+                            The exact text sent to the model — the tuning surface for terminology
+                            (e.g. "вечеря = communion", "render biblical names as English Bibles do").
+                            <code>{language}</code> is replaced with the target language, and
+                            <em>"Translate into &lt;language&gt;."</em> is appended automatically, so a
+                            prompt written for one language still follows a later switch. Clear the box
+                            to fall back to the built-in prompt.
+                        </small>
+                        <div id="llm_prompt_inert_notice" style="display:none; margin-top: 6px; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px;">
+                            <small style="color: #ffcc00;">
+                                <strong>Not sent to this model.</strong> The selected prompt format is
+                                TranslateGemma, which takes only the caption and a pair of language
+                                codes. This text is kept — switch the format back to Chat to use it.
+                            </small>
+                        </div>
+                        <div style="display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap;">
+                            <button type="button" onclick="resetLlmPrompt()" class="btn-save" style="width: auto; margin: 0; padding: 3px 12px; font-size: 0.8em;">Reset to Default</button>
+                            <button type="button" onclick="clearLlmPrompt()" class="btn-save btn-warning" style="width: auto; margin: 0; padding: 3px 12px; font-size: 0.8em;">Clear</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llm_max_tokens">Max Tokens: <span id="llmMaxTokensValue">160</span></label>
+                        <input type="range" id="llm_max_tokens" min="16" max="512" value="160" step="16"
+                               oninput="document.getElementById('llmMaxTokensValue').textContent = this.value"
+                               style="width:100%;">
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">A caption is short — measured p50 19 tokens, p90 41. Headroom is for long sentences, not for commentary.</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="llm_timeout_ms">Caption Timeout: <span id="llmTimeoutValue">8000</span> ms</label>
+                        <input type="range" id="llm_timeout_ms" min="500" max="30000" value="8000" step="500"
+                               oninput="document.getElementById('llmTimeoutValue').textContent = this.value"
+                               style="width:100%;">
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">Past this the caption falls back to the NMT model rather than arriving late.</small>
+                    </div>
+                </div><!-- /llm_settings_group -->
+
+                <div id="nllb_settings_group">
+                <div class="form-group" id="local_model_settings">
+                    <label for="translation_model" id="translation_model_label">Translation Model</label>
+                    <select id="translation_model">
+                        <!-- Populated dynamically from downloaded NLLB models -->
+                    </select>
+                    <small id="model_hint">Select from downloaded translation models</small>
+                </div>
+
+                <hr class="divider">
+
+                <!-- Translation Quality Settings -->
+                <div>
+                <div style="margin-bottom: 10px;">
+                    <p style="font-weight: 500; color: var(--text-primary); font-size: 0.85em; margin: 0;">Translation Quality</p>
+                </div>
+
+                <div class="form-group">
+                    <label for="context_window">Context Window: <span id="contextWindowValue">1</span> segment(s)</label>
+                    <input type="range" id="context_window" min="1" max="5" value="1" step="1"
+                           oninput="document.getElementById('contextWindowValue').textContent = this.value"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">Combine adjacent segments for better context. 1 = no batching, 2-5 = more context but slower</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="num_beams">Beam Search Width: <span id="numBeamsValue">2</span></label>
+                    <input type="range" id="num_beams" min="1" max="20" value="2" step="1"
+                           oninput="document.getElementById('numBeamsValue').textContent = this.value"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">Higher = better quality but slower. 1 = greedy (fastest), 5 = default, 10+ = high quality</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="length_penalty">Length Penalty: <span id="lengthPenaltyValue">1.0</span></label>
+                    <input type="range" id="length_penalty" min="0.1" max="3.0" value="1.0" step="0.1"
+                           oninput="document.getElementById('lengthPenaltyValue').textContent = parseFloat(this.value).toFixed(1)"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">&lt;1.0 = shorter translations, 1.0 = neutral, &gt;1.0 = longer translations</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="no_repeat_ngram_size">No Repeat N-gram Size: <span id="noRepeatValue">0</span></label>
+                    <input type="range" id="no_repeat_ngram_size" min="0" max="10" value="0" step="1"
+                           oninput="document.getElementById('noRepeatValue').textContent = this.value"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">Prevents repeating phrases. 0 = disabled, 3 = recommended for reducing repetition</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="repetition_penalty">Repetition Penalty: <span id="repPenaltyValue">1.0</span></label>
+                    <input type="range" id="repetition_penalty" min="0.5" max="3.0" value="1.0" step="0.1"
+                           oninput="document.getElementById('repPenaltyValue').textContent = parseFloat(this.value).toFixed(1)"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">1.0 = disabled. 1.1-1.5 = recommended to reduce repeated tokens</small>
+                </div>
+                </div>
+
+                <hr class="divider">
+
+                <div class="form-group">
+                    <label for="translation_alternatives">Translation Alternatives: <span id="translationAltsValue">3</span></label>
+                    <input type="range" id="translation_alternatives" min="0" max="5" value="3" step="1"
+                           oninput="document.getElementById('translationAltsValue').textContent = this.value"
+                           style="width:100%;">
+                    <small style="color: var(--text-secondary); font-size: 0.75em;">0 = disabled. Higher = more alternatives but slower translation</small>
+                </div>
+                </div><!-- /nllb_settings_group -->
+
+                <button id="main-save-btn" onclick="saveSettings()" class="btn-save">Save Settings</button>
+                <button onclick="hotSwitchLanguage()" class="btn-save btn-primary">Hot Switch Language</button>
+                <button onclick="clearCache()" class="btn-save btn-warning">Clear Translation Cache</button>
+
+                <hr class="divider">
+
+                <!-- Wrapped so the unsaved-changes tracker can tell a TTS edit
+                     from a translation edit: they save to different endpoints. -->
+                <div id="tts-settings-section">
+                <h3 style="color: var(--text-primary); font-size: 1em; margin: 12px 0 8px;">🔊 Text-to-Speech (TTS)</h3>
+                <small style="color: var(--text-secondary); display: block; margin-bottom: 10px;">Synthesize speech from translated text. Choose Edge TTS (cloud, 400+ voices) or Piper (local/offline).</small>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="tts_enabled">
+                    <label for="tts_enabled">Enable TTS Engine</label>
+                </div>
+
+                <div class="form-group">
+                    <label for="tts_backend">TTS Backend</label>
+                    <select id="tts_backend" onchange="toggleTTSBackendUI()">
+                        <option value="edge">Edge TTS (Cloud - Microsoft, 400+ voices)</option>
+                        <option value="piper">Piper (Local/Offline, one model per language)</option>
+                        <option value="supertonic">Supertonic (Local/Offline, 30 languages in one model)</option>
+                    </select>
+                </div>
+
+                <!-- Edge TTS options -->
+                <div id="tts_edge_options">
+                    <div class="form-group">
+                        <label for="tts_edge_voice">Voice</label>
+                        <select id="tts_edge_voice">
+                            <option value="en-US-AriaNeural">Loading voices...</option>
+                        </select>
+                        <small>Filter by translation target language. <button type="button" onclick="_edgeVoicesLoaded=false; loadEdgeVoices()" style="background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: inherit;">Refresh voices</button></small>
+                    </div>
+                    <div class="form-group">
+                        <label for="tts_edge_lang_filter">Filter by language</label>
+                        <input type="text" id="tts_edge_lang_filter" placeholder="e.g. en, ru, de, es" style="width: 100%; padding: 6px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border); border-radius: 4px;" oninput="loadEdgeVoices(document.getElementById('tts_edge_voice').value)">
+                    </div>
+                </div>
+
+                <!-- Piper TTS options -->
+                <div id="tts_piper_options" style="display: none;">
+                    <div class="form-group">
+                        <label for="tts_piper_model">Piper Model</label>
+                        <select id="tts_piper_model">
+                            <option value="">No models downloaded</option>
+                        </select>
+                        <small>Download models from <a href="/model-manager" style="color: var(--accent);">Model Manager</a></small>
+                    </div>
+                </div>
+
+                <!-- Supertonic TTS options -->
+                <div id="tts_supertonic_options" style="display: none;">
+                    <div class="form-group">
+                        <label for="tts_supertonic_voice">Voice</label>
+                        <select id="tts_supertonic_voice">
+                            <option value="">Model not downloaded</option>
+                        </select>
+                        <small>One model speaks all 30 supported languages — the voice doesn't change when you switch language. Download it from <a href="/model-manager" style="color: var(--accent);">Model Manager</a>.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="tts_supertonic_steps">Quality: <span id="tts_supertonic_steps_value">8 steps</span></label>
+                        <input type="range" id="tts_supertonic_steps" min="5" max="12" step="1" value="8" oninput="document.getElementById('tts_supertonic_steps_value').textContent = this.value + ' steps'">
+                        <small>More denoising steps sounds better and synthesizes slower.</small>
+                    </div>
+                    <p id="tts_supertonic_lang_warning" style="display: none; color: var(--warning); margin: 0;"></p>
+                </div>
+
+                <div class="form-group">
+                    <label for="tts_speed">Speech Speed: <span id="tts_speed_value">1.0x</span></label>
+                    <input type="range" id="tts_speed" min="0.5" max="2.0" step="0.1" value="1.0" oninput="document.getElementById('tts_speed_value').textContent = this.value + 'x'">
+                </div>
+
+                <button onclick="saveTTSSettings()" class="btn-save">Save TTS Settings</button>
+
+                <p style="margin-top: 8px;">
+                    <strong>TTS Status:</strong>
+                    <span id="tts_status_text" style="color: var(--text-secondary);">Disabled</span>
+                </p>
+                </div>
+
+                <div class="info-box" style="margin-top: 14px;">
+                    💡 <strong>Hot Switch:</strong> Change target language instantly while transcription is running.
+                    Previously translated segments keep their language, new segments use the new language.
+                </div>
+
+                <div class="info-box">
+                    💡 <strong>Display Modes:</strong> Configure how translation is displayed on the Live page
+                    using the URL Builder. Options include translated only, side by side, and stacked layouts.
+                </div>
+
+                <div class="warning-box">
+                    ⚠️ <strong>GPU Memory:</strong> The translation model runs alongside Whisper.
+                    NLLB-200-600M uses ~1.5GB VRAM. If you run out of GPU memory, disable translation
+                    or use a smaller Whisper model.
+                </div>
+            </div>
+
+            <!-- Translation Panel -->
+            <div class="translation-panel">
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Saving translation settings...</p>
+                </div>
+
+                <!-- Status Card -->
+                <div class="settings-card" aria-live="polite">
+                    <h4>Translation Status</h4>
+                    <p>
+                        <strong>Status:</strong>
+                        <span id="status_indicator" class="status-indicator disabled">
+                            <span id="status_dot" class="status-dot"></span>
+                            <span id="status_text">Disabled</span>
+                        </span>
+                    </p>
+                    <p><strong>Target Language:</strong> <span id="current_language">-</span> &nbsp;|&nbsp; <strong><span id="model_label">Model</span>:</strong> <span id="current_model">-</span></p>
+                    <p><strong><span id="model_loaded_label">Model Loaded</span>:</strong> <span id="model_loaded">No</span></p>
+                    <p><strong>Cache Size:</strong> <span id="cache_size">0</span> segments</p>
+                    <p><strong>Transcription:</strong> <span id="transcription_status">-</span></p>
+                    <p id="remote_open_row" style="display:none;">
+                        <strong>Remote:</strong> <span id="remote_endpoint_text" style="color: var(--text-secondary);"></span>
+                        <button type="button" onclick="openRemoteUI()" class="btn-save" style="width: auto; margin: 0 0 0 8px; padding: 3px 12px; font-size: 0.8em;">Open</button>
+                    </p>
+                    <p id="remote_clients_row" style="display:none;"><strong>Translating for:</strong> <span id="remote_clients_list" style="color: var(--success);"></span></p>
+                    <p id="trusted_clients_row" style="display:none;"><strong>Paired with:</strong> <span id="trusted_clients_list" style="color: var(--text-secondary);"></span></p>
+                </div>
+
+                <!-- Pairing request banner (shown on Machine B when A requests pairing) -->
+                <div id="pair_request_banner" role="status" aria-live="polite" style="display:none; margin-bottom: 12px; padding: 14px; background: var(--info-bg); border: 1px solid var(--info); border-radius: var(--radius-sm);">
+                    <strong>🔗 Pairing request from <span id="pair_request_ip" style="color: #7ab8f5;"></span></strong>
+                    <div style="margin-top: 8px; font-size: 0.9em; color: var(--text-secondary);">Code to give to Machine A:</div>
+                    <div id="pair_request_code" style="font-size: 2em; font-weight: bold; letter-spacing: 0.3em; color: #f0e040; margin: 6px 0;"></div>
+                    <div style="display: flex; gap: 8px; margin-top: 8px;">
+                        <button onclick="respondToPairing(true)" class="btn-save btn-primary" style="margin: 0; padding: 6px 18px;">Allow</button>
+                        <button onclick="respondToPairing(false)" class="btn-save btn-warning" style="margin: 0; padding: 6px 18px;">Deny</button>
+                    </div>
+                </div>
+
+                <!-- Translation Preview -->
+                <div class="translation-preview">
+                    <div class="section-title">📝 Translation Preview</div>
+                    <div class="preview-content">
+                        <div class="preview-section">
+                            <small>Original</small>
+                            <div id="preview_original" class="preview-text" aria-live="polite">
+                                <span class="preview-empty">Start transcription to see preview...</span>
+                            </div>
+                        </div>
+                        <div class="preview-section">
+                            <small>Translated</small>
+                            <div id="preview_translated" class="preview-text" aria-live="polite">
+                                <span class="preview-empty">Enable translation to see translations...</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Language Selection -->
+                <div class="settings-card">
+                    <h4>Quick Language Selection</h4>
+                    <small style="color: var(--text-secondary);">Click a language to quickly switch to it — the list matches the selected translation engine.</small>
+                    <div class="language-search-row">
+                        <input type="text" id="language_search" class="language-search" placeholder="Search languages…"
+                               autocomplete="off" spellcheck="false" aria-label="Search languages"
+                               oninput="filterLanguageGrid()">
+                        <span id="language_count" class="language-count" aria-live="polite"></span>
+                    </div>
+                    <div class="language-grid" id="language_grid" data-a-controlled="language" aria-live="polite">
+                        <!-- Populated dynamically -->
+                    </div>
+                    <div id="language_grid_empty" class="language-grid-empty" style="display:none;">No languages match your search.</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="unsaved-bar" class="unsaved-bar" role="status" aria-live="polite">
+            <div class="unsaved-bar-inner">
+                <span class="unsaved-dot" aria-hidden="true"></span>
+                <span class="unsaved-label">Unsaved changes</span>
+                <button onclick="saveDirtySections()" class="btn-save unsaved-save">Save</button>
+            </div>
+        </div>

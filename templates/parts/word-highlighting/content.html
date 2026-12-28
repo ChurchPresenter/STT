@@ -1,0 +1,130 @@
+        <span id="wh-announce" aria-live="polite" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;"></span>
+        <div class="main-content">
+            <!-- Settings Panel -->
+            <div class="settings-panel">
+                <h3>🎨 Word Highlighting</h3>
+
+                <!-- Alert Display -->
+                <div id="alert_message" class="alert" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="word_highlighting_enabled" onchange="toggleWordHighlighting()">
+                    <label for="word_highlighting_enabled">Enable word highlighting in transcription</label>
+                </div>
+
+                <small>Toggle word highlighting feature on/off</small>
+
+                <h3 style="margin-top: 12px;">➕ Add New Words</h3>
+
+                <div class="add-word-container">
+                    <textarea id="new_words" placeholder="Enter words (comma-separated: word1, word2, word3)" rows="3" style="resize: vertical;"></textarea>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <input type="color" id="new_word_color" value="#ffff00" title="Choose color">
+                        <input type="text" id="new_word_color_text" value="#ffff00" placeholder="#RRGGBB" style="width: 80px; padding: 7px; background: var(--bg-elevated); border: 2px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.85em; font-family: monospace;">
+                    </div>
+                    <label>
+                        <input type="checkbox" id="new_word_case_sensitive">
+                        <span>Case sensitive</span>
+                    </label>
+                    <label>
+                        <input type="checkbox" id="new_word_is_regex">
+                        <span>Use as regex pattern</span>
+                    </label>
+                    <button class="btn btn-primary" onclick="addHighlightedWords()">Add Words</button>
+                </div>
+
+                <small style="font-size: 0.7em;">Add multiple words separated by commas, or enter a single regex pattern</small>
+
+                <div class="info-box" style="font-size: 0.75em; margin-top: 12px;">
+                    <strong>📖 Pattern Examples:</strong>
+                    <table style="width: 100%; margin-top: 8px; border-collapse: collapse;">
+                        <tr style="border-bottom: 1px solid var(--border);">
+                            <th style="text-align: left; padding: 4px;">Pattern</th>
+                            <th style="text-align: center; padding: 4px;">Regex?</th>
+                            <th style="text-align: left; padding: 4px;">Matches</th>
+                        </tr>
+                        <tr><td style="padding: 3px;"><code>god</code></td><td style="text-align: center;">No</td><td>"god" (exact word)</td></tr>
+                        <tr><td style="padding: 3px;"><code>god|lord|jesus</code></td><td style="text-align: center;">Yes</td><td>"god", "lord", or "jesus"</td></tr>
+                        <tr><td style="padding: 3px;"><code>walk.*</code></td><td style="text-align: center;">Yes</td><td>"walk", "walks", "walked"</td></tr>
+                        <tr><td style="padding: 3px;"><code>Быти[еяию]</code></td><td style="text-align: center;">Yes</td><td>Бытие, Бытия, Бытии, Бытию</td></tr>
+                        <tr><td style="padding: 3px;"><code>Матфе[йяем]+</code></td><td style="text-align: center;">Yes</td><td>Матфей, Матфея, Матфеем</td></tr>
+                        <tr><td style="padding: 3px;"><code>colou?r</code></td><td style="text-align: center;">Yes</td><td>"color" or "colour"</td></tr>
+                    </table>
+                </div>
+
+                <div class="info-box" style="font-size: 0.75em; margin-top: 8px;">
+                    ℹ️ <strong>Tip:</strong> Use <code>?wordHighlightColor=ff0000</code> in the URL to override all highlight colors.
+                </div>
+
+                <h3 style="margin-top: 16px;">🔇 Hallucination Filter</h3>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="hallucination_filter_enabled" onchange="toggleHallucinationFilter()">
+                    <label for="hallucination_filter_enabled">Enable Hallucination Filter</label>
+                </div>
+
+                <small>Filter out phantom Whisper subtitles from training data (transcription & translation)</small>
+
+                <div class="checkbox-group" style="margin-top: 6px;">
+                    <input type="checkbox" id="cjk_filter_enabled" onchange="toggleCjkFilter()">
+                    <label for="cjk_filter_enabled">Filter CJK Character Hallucinations</label>
+                </div>
+                <small>Remove hallucinated Chinese/Japanese/Korean characters from Latin-language transcriptions</small>
+
+                <div class="form-group" style="margin-top: 10px;">
+                    <label for="hallucination_phrases">Filter Phrases (one per line)</label>
+                    <textarea id="hallucination_phrases" rows="5" placeholder="Субтитры сделал DimaTorzok&#10;Thank you for watching&#10;Please subscribe" onblur="saveHallucinationPhrases()"></textarea>
+                    <small>Exact phrase match (case/punctuation insensitive). Changes saved on blur.</small>
+                </div>
+
+                <div class="info-box" style="font-size: 0.75em; margin-top: 8px;">
+                    <strong>What are Whisper hallucinations?</strong><br>
+                    Phantom text from training data (YouTube subtitles) during silence.<br><br>
+                    <strong>Common examples:</strong><br>
+                    • <code>Субтитры сделал DimaTorzok</code> (Russian subtitle credit)<br>
+                    • <code>Thank you for watching</code><br>
+                    • <code>Please subscribe</code><br><br>
+                    <strong>How it works:</strong> Exact phrase match<br>
+                    ✓ <code>THANK YOU FOR WATCHING!</code> → filtered (case/punctuation insensitive)<br>
+                    ✓ <code>dont forget to subscribe</code> → filtered (apostrophe insensitive)<br>
+                    ✗ <code>Thank you</code> → NOT filtered (partial phrase)
+                </div>
+
+                <h3 style="margin-top: 16px;">🚫 Profanity Filter</h3>
+
+                <div class="checkbox-group">
+                    <input type="checkbox" id="profanity_filter_enabled" onchange="toggleProfanityFilter()">
+                    <label for="profanity_filter_enabled">Enable Profanity Filter</label>
+                </div>
+
+                <small>Replace broadcast-forbidden words with **** in all transcription output.</small>
+
+                <details id="profanity_words_details" style="margin-top: 10px;">
+                    <summary style="cursor: pointer; font-size: 0.85em; color: var(--text-secondary); user-select: none;">
+                        🔒 Show / Edit Word List
+                    </summary>
+                    <div class="form-group" style="margin-top: 8px;">
+                        <label for="profanity_words">Forbidden Words (one per line)</label>
+                        <textarea id="profanity_words" rows="6" placeholder="fuck&#10;shit&#10;..." onblur="saveProfanityWords()"></textarea>
+                        <small>Case-insensitive, word-boundary matched. Changes saved on blur.</small>
+                    </div>
+                </details>
+            </div>
+
+            <!-- Highlighting Panel -->
+            <div class="highlighting-panel">
+                <div class="loading" id="loading">
+                    <div class="spinner"></div>
+                    <p>Processing...</p>
+                </div>
+
+                <!-- Word List Card -->
+                <div class="settings-card">
+                    <h4>📝 Highlighted Words</h4>
+                    <div id="highlighted_words_list" class="word-list" aria-live="polite" aria-label="Highlighted word groups">
+                        <!-- Words will be loaded here -->
+                    </div>
+                </div>
+
+            </div>
+        </div>

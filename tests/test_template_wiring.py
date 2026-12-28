@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 import pytest
+from template_source import page_source
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATE_DIR = REPO / "templates"
@@ -37,7 +38,7 @@ _BUILTINS = {"alert", "confirm", "print", "open", "close", "reload", "history"}
 
 
 def _inline_js(path):
-    return "\n".join(_INLINE_SCRIPT.findall(path.read_text(encoding="utf-8")))
+    return "\n".join(_INLINE_SCRIPT.findall(page_source(path)))
 
 
 def _defined_names(js):
@@ -53,7 +54,7 @@ BASE_NAMES = _defined_names(BASE_JS) | _BUILTINS
 
 @pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
 def test_inline_handlers_are_defined(path):
-    html = path.read_text(encoding="utf-8")
+    html = page_source(path)
     js = _inline_js(path)
     available = _defined_names(js) | BASE_NAMES
     missing = sorted({name for name in _HANDLER.findall(html) if name not in available})
@@ -70,7 +71,7 @@ def test_element_ids_referenced_from_js_exist(path):
     inside innerHTML template literals count. A reference to an id that appears
     nowhere at all is the real defect — a rename that missed a call site.
     """
-    html = path.read_text(encoding="utf-8")
+    html = page_source(path)
     js = _inline_js(path)
     # id="..." anywhere in the file, which includes ids inside the innerHTML
     # template literals the pages build — but NOT bare words in JS, or every
@@ -85,7 +86,7 @@ def test_element_ids_referenced_from_js_exist(path):
 @pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
 def test_element_ids_are_unique(path):
     """A duplicate id makes getElementById silently return the wrong element."""
-    html = path.read_text(encoding="utf-8")
+    html = page_source(path)
     # Only ids in real attributes, not ones built inside JS strings.
     markup = _INLINE_SCRIPT.sub("", html)
     ids = _ID_ATTR.findall(markup)
@@ -108,11 +109,11 @@ def test_pollfetch_users_load_the_script_that_defines_it():
     """
     tag = "poll-fetch.js"
     for path in TEMPLATES:
-        html = path.read_text(encoding="utf-8")
+        html = page_source(path)
         if "pollFetch" not in html:
             continue
         extends_base = '{% extends "base.html" %}' in html
         loads_it = tag in html
-        base_loads_it = tag in (TEMPLATE_DIR / "base.html").read_text(encoding="utf-8")
+        base_loads_it = tag in page_source(TEMPLATE_DIR / "base.html")
         assert loads_it or (extends_base and base_loads_it), (
             f"{path.name} calls pollFetch but never loads {tag}")
