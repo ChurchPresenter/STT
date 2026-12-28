@@ -69,22 +69,15 @@ _GEN_KEYS = (
 )
 
 # live_translation.llm keys that apply to either provider, flattened to mt.llm.*.
-# timeout_ms earns its place: on timeout the caption falls back to the NMT model
-# silently, so a session captioned partly by a model this table would otherwise
-# name as the only one running.
+# timeout_ms earns its place: a caption that takes longer stays in its own language.
 _LLM_KEYS = (
     "max_tokens",
     "keep_alive",
     "timeout_ms",
     "warmup_timeout_ms",
-    # Both decide what a *rejected* caption becomes, which is the part of a
-    # transcript that cannot be explained from the text alone. Without them a
-    # reader cannot tell a caption the LLM produced on its second attempt from one
-    # it got right first time, nor an untranslated row that means "the LLM declined
-    # and this box has no NMT model loaded" from one that means "translation was
-    # still warming up".
+    # Without it a reader cannot tell a caption the LLM produced on its second
+    # attempt from one it got right first time.
     "retry_on_reject",
-    "fallback",
     "context_window",
 )
 
@@ -445,8 +438,7 @@ def _effective_local_model(lt: Mapping[str, Any], madlad_default: str) -> str:
     readable as mt.model_configured.
 
     An LLM session is the same failure in a second form: translation_model still
-    holds the NMT id, which on that session is only the fallback and is not what
-    captioned the service. The LLM is named instead, and the NMT id stays
+    holds the NMT id, which is not what captioned the service. The LLM is named instead, and the NMT id stays
     readable as mt.model_configured.
     """
     if is_offloaded(lt):
@@ -521,7 +513,7 @@ def remote_provenance(status: Optional[Mapping[str, Any]]) -> Dict[str, str]:
         ("llm_max_tokens", "llm_max_tokens"),
         ("llm_n_ctx", "llm_n_ctx"),
         ("llm_retry_on_reject", "llm_retry_on_reject"),
-        ("llm_fallback", "llm_fallback"),
+        ("llm_fallback", "llm_fallback"),  # only a peer from before it was removed
         ("llm_context_window", "llm_context_window"),
         ("llm_system_prompt", "llm_system_prompt"),
     )
@@ -574,7 +566,6 @@ def _add_translation(meta: Dict[str, str], config: Mapping[str, Any],
     if remote:
         _put(meta, "mt.remote.enabled", remote.get("enabled"))
         _put(meta, "mt.remote.endpoint", remote.get("endpoint"))
-        _put(meta, "mt.remote.fallback", remote.get("fallback"))
         # A cache hit returns text translated under whatever prompt, model or
         # glossary was live when it was first stored — so a session can contain
         # captions this table's other keys do not explain.

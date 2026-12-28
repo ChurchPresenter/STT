@@ -1,8 +1,7 @@
 """What the live pump does with a caption that came back untranslated.
 
 ``translate_live_text`` returns the *source text* when it cannot translate — the remote
-peer timed out and ``remote.fallback`` is "skip", or the LLM declined and
-``llm.fallback`` is "skip". That is the right thing to put on screen: the operator needs
+peer timed out, or the LLM declined. That is the right thing to put on screen: the operator needs
 to see that the speaker said something. It is emphatically the wrong thing to write to
 the database, and writing it was a real defect: the row stops matching
 ``translated_text IS NULL``, so the pump never retries it, the backfill cannot find it,

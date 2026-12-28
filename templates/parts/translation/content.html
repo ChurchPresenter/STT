@@ -93,16 +93,8 @@
                         <input type="text" id="remote_translation_endpoint" placeholder="http://192.168.X.X:80" style="width: 100%; box-sizing: border-box; padding: 6px 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); font-size: 0.9em;">
                     </div>
                     <div class="form-group" style="margin-bottom: 8px;">
-                        <label for="remote_translation_fallback">If Machine B is unreachable</label>
-                        <select id="remote_translation_fallback" style="width: 100%; box-sizing: border-box; padding: 6px 8px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); font-size: 0.9em;">
-                            <option value="skip">Skip translation (show original text)</option>
-                            <option value="local">Fall back to local translation</option>
-                        </select>
-                        <small id="local_fallback_warning" style="display:none; margin-top:4px; color: var(--warning); font-size: 0.75em;"></small>
-                    </div>
-                    <div class="form-group" style="margin-bottom: 8px;">
                         <label>Machine B</label>
-                        <small style="display:block; margin-top:4px; color: var(--text-secondary); font-size: 0.75em;">Machine B runs its <strong>own</strong> engine, model and precision — set those on Machine B. This machine sends text and shows what comes back.</small>
+                        <small style="display:block; margin-top:4px; color: var(--text-secondary); font-size: 0.75em;">Machine B runs its <strong>own</strong> engine, model and precision — set those on Machine B. This machine sends text and shows what comes back. If Machine B is unreachable, the original text is shown.</small>
                         <div id="remote_b_status" style="margin-top:8px; padding:6px 10px; background: var(--bg-elevated); border:1px solid var(--border); border-radius:4px; font-size:0.8em; color: var(--text-secondary);">Machine B status will appear here.</div>
                         <button type="button" onclick="refreshRemoteBStatus()" class="secondary" style="margin-top:6px; padding:3px 10px; font-size:0.75em; width:auto;">↻ Refresh Machine B status</button>
                     </div>
@@ -156,7 +148,7 @@
                     <div id="llm_unavailable_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
                         <small style="color: #ffcc00; font-size: 0.8em;">
                             <strong>llama-cpp-python is not installed</strong>, so the in-process
-                            provider cannot run here. Captions will fall back to the NMT model.
+                            provider cannot run here. Captions will stay untranslated.
                             Install it with <code>pip install llama-cpp-python</code>, or use the
                             Endpoint provider to reach a server on another machine.
                         </small>
@@ -237,33 +229,13 @@
                         </small>
                     </div>
 
-                    <!-- What happens to the ~1% of captions the LLM declines — a timeout,
-                         a transport error, or a reply that fails validation. This decides
-                         whether several GB of NMT weights are ever loaded, and until now it
-                         could only be set by hand-editing config.json. -->
-                    <div class="form-group">
-                        <label for="llm_fallback">If the LLM declines a caption</label>
-                        <select id="llm_fallback">
-                            <option value="nmt">Use the fallback model (NLLB/MADLAD)</option>
-                            <option value="skip">Show the original text — no fallback weights in memory</option>
-                        </select>
-                        <small style="color: var(--text-secondary); font-size: 0.75em;">
-                            The fallback model loads on the first declined caption and stays resident
-                            for the session — several GB to serve roughly one caption in a hundred.
-                            "Show the original text" never loads it, which on a memory-bound machine
-                            is the room a larger and better LLM needs. Choosing <strong>None</strong>
-                            in the Fallback model dropdown below has the same practical effect.
-                        </small>
-                    </div>
-
                     <div class="checkbox-group">
                         <input type="checkbox" id="llm_retry_on_reject" checked>
                         <label for="llm_retry_on_reject">Retry once when a caption fails validation</label>
                     </div>
                     <small style="color: var(--text-secondary); font-size: 0.75em; margin-left: 22px; display: block; margin-top: -5px; margin-bottom: 10px;">
-                        Asks the model again with the broken rule named, before falling back. The LLM
-                        usually had the caption nearly right and broke one rule, and the fallback model
-                        is not the better answer for it. Costs a second call only on the captions that
+                        Asks the model again with the broken rule named; if that fails too, the original
+                        text is shown. Costs a second call only on the captions that
                         are rejected; never attempted after a timeout, and not available under the
                         TranslateGemma prompt format.
                     </small>

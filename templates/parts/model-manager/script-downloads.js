@@ -78,14 +78,13 @@
 
                 // Say it before the download, not after a service. A reasoning model
                 // writes its thinking into the reply; the caption validator rejects
-                // that, so every caption falls back to the fallback model — slower
-                // and worse than whatever it replaced.
+                // that, so no caption would be translated.
                 const warning = data.reasoning
                     ? '<div class="model-item model-item--warning">' +
                       '<div class="model-info"><div class="model-name" style="color: var(--warning);">' +
                       '⚠️ This looks like a reasoning model</div>' +
                       '<div class="model-meta">It reasons aloud into its reply, which is rejected as a ' +
-                      'caption — so every caption would fall back to the fallback model. Choose an ' +
+                      'caption — so no caption would be translated. Choose an ' +
                       'instruction model instead (Instruct / -it).</div></div></div>'
                     : '';
 

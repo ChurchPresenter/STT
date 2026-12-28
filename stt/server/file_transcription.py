@@ -268,17 +268,14 @@ def process_file_transcription(file_path, output_format, session_id, filename, l
                 srv._empty_device_cache()
 
                 translated_segments = []
-                _declined = []
+                _declined = 0
                 total = len(segments)
                 for i, seg in enumerate(segments):
                     text = (seg.get("text") or "").strip()
                     out = srv._translate_via_llm(text, source_lang, translate_to) if text else ""
                     translated_seg = dict(seg)
                     if out is None:
-                        # Remember it and fall back in one pass below, rather than
-                        # loading the NMT model for the first declined segment and
-                        # holding both models for the rest of the file.
-                        _declined.append(i)
+                        _declined += 1
                         translated_seg["translated_text"] = text
                     else:
                         translated_seg["translated_text"] = out
@@ -289,31 +286,8 @@ def process_file_transcription(file_path, output_format, session_id, filename, l
                                                         "status": f"Translating (LLM)... {i+1}/{total}"})
 
                 if _declined:
-                    # Same contract as a live caption: anything the LLM could not
-                    # translate usably goes to the NMT model rather than being left
-                    # in the source language without saying so.
-                    print(f"[FILE-TRANSLATE] LLM declined {len(_declined)}/{total} segments; "
-                          "using the NMT model for those")
-                    srv.socketio.emit("file_progress", {"session_id": session_id, "percent": 92,
-                                                    "status": f"Retranslating {len(_declined)} segment(s) with the NMT model..."})
-                    try:
-                        # Empty means no fallback weights are configured — the same
-                        # choice the live path offers. Checked rather than left to
-                        # fail, because "" reaches load_translation_model as the
-                        # models directory and raises something unreadable.
-                        _fb_id = (ft_config.get("translation_model") or "").strip()
-                        if not _fb_id:
-                            raise ValueError("no NMT fallback model configured")
-                        _fb_model, _fb_tok = srv.load_translation_model(ft_use_gpu, model_id=_fb_id)
-                        for i in _declined:
-                            _src = (segments[i].get("text") or "").strip()
-                            if _src:
-                                translated_segments[i]["translated_text"] = srv.translate_text(
-                                    _src, source_lang, translate_to, _fb_model, _fb_tok,
-                                    model_id=_fb_id)
-                        srv.cleanup_translation_model(_fb_model, _fb_tok)
-                    except Exception as e:
-                        print(f"[FILE-TRANSLATE] NMT fallback failed: {e}")
+                    print(f"[FILE-TRANSLATE] LLM declined {_declined}/{total} segments; "
+                          "they stay in their own language")
             elif not (ft_config.get("translation_model") or "").strip():
                 # No NMT model chosen: transcribe and leave it untranslated, the same
                 # answer the live caption path gives (get_live_translation_model returns

@@ -79,6 +79,11 @@
                         btnStart.disabled = true;
                         btnStop.disabled = false;
                         statusText.style.color = 'var(--success)';
+                        // The chosen model keeps stopping: no captions until it recovers.
+                        if (state.error) {
+                            statusMessage.textContent = state.error;
+                            statusText.style.color = 'var(--danger)';
+                        }
                     } else if (state.status === 'starting') {
                         statusIndicator.className = 'status-indicator starting';
                         btnStart.disabled = true;

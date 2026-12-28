@@ -409,10 +409,10 @@ _remote_translate_ms_ema = None
 _remote_translate_ms_lock = threading.Lock()
 
 
-# Latched so "no fallback model configured" is said once, not once per caption:
+# Latched so "no translation model chosen" is said once, not once per caption:
 # this runs on the caption path. Cleared as soon as a model id appears, so a
 # later change back is announced again.
-_no_fallback_model_logged = False
+_no_translation_model_logged = False
 
 
 # ====================================================================================

@@ -19,7 +19,7 @@
             }
         }
 
-        // The notice above the Whisper choice, which is only a stand-in while one of these is chosen.
+        // The notice above the Whisper choice, which is not used while one of these is chosen.
         function updateStreamingNotice() {
             const chosen = modelData.live_engine;
             const live = document.getElementById('config_context').value === 'live';

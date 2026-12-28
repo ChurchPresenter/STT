@@ -357,11 +357,11 @@ def translate_preload():
 
     # Which engine to warm is this machine's business, not the client's — and it has
     # to be decided before the model-loaded checks below, which describe the NMT
-    # model only. Asking them first meant an LLM box with the fallback resident
+    # model only. Asking them first meant an LLM box with that model resident
     # answered "already loaded" and warmed nothing.
     #
     # This route used to load the NMT model unconditionally: on an LLM box that is
-    # the fallback, several GB for a model serving about one caption in a hundred,
+    # several GB for a model that never translates,
     # while the model doing the work stayed cold. Loading is lazy, so the cost
     # landed on whoever spoke first — a measured service opened with six
     # untranslated captions, 56 seconds, while the GGUF loaded.

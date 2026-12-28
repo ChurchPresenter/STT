@@ -20,7 +20,7 @@ Real-time speech transcription platform with a modern web interface, powered by 
 ### Translation & speech
 - **Translation** - Real-time translation to 200+ languages using Facebook NLLB-200 or Google MADLAD-400, selectable per install
 - **CTranslate2 int8 backend** - Optional quantised inference for either translation engine, converted locally on first use (MADLAD-3B in ~3 GB). CUDA and CPU; no Apple Metal, so Apple Silicon runs CPU int8
-- **Remote translation offload** - Pair with another STT machine and offload translation to it, with reachability checks and configurable fallback
+- **Remote translation offload** - Pair with another STT machine and offload translation to it, with reachability checks
 - **Custom dictionary & glossary** - Domain-specific term corrections, forced translations, synced to the paired remote machine
 - **Text-to-Speech** - Edge-TTS (cloud) and Piper-TTS (local) with auto voice switching per language and speed control
 

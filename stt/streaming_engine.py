@@ -111,6 +111,10 @@ class StreamingEngine:
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
+    def ready(self) -> bool:
+        """Running with its model loaded."""
+        return self._ready.is_set() and self.alive()
+
     def feed(self, audio: bytes) -> None:
         try:
             self._audio.put_nowait(audio)
@@ -119,7 +123,7 @@ class StreamingEngine:
 
     def ensure_running(self, language: Optional[str] = None) -> bool:
         """Called every pass. Restarts a dead, overrun or wrong-language process; False once
-        it has failed too often, which is the caller's cue to go back to the ordinary model."""
+        it has failed too often, which is the caller's cue to say so and wait."""
         wanted = language or self.language
         changed = wanted != self.language
         if self.alive() and not self._overrun and not changed:

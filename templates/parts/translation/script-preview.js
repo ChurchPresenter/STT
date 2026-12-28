@@ -166,12 +166,10 @@
                 const modelHint = document.getElementById('model_hint');
                 modelSelect.innerHTML = '';
 
-                // "None" is a real choice: on an LLM box this model only covers
-                // captions the LLM declines, and it is several GB resident — the
-                // room a larger LLM needs on a memory-bound machine.
+                // "None" is a real choice: it keeps no translation model in memory.
                 const noneOption = document.createElement('option');
                 noneOption.value = '';
-                noneOption.textContent = 'None — no fallback model';
+                noneOption.textContent = 'None — captions stay untranslated';
                 modelSelect.appendChild(noneOption);
 
                 if (data.success && data.models) {
