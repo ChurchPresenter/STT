@@ -247,8 +247,6 @@ def check_ip_whitelist():
     if srv.DEMO:
         return True
 
-    import ipaddress
-
     # A support session's token grants what its level allows, and only while the operator
     # has the session open. Checked first so a helper never needs the admin password.
     try:
@@ -265,7 +263,7 @@ def check_ip_whitelist():
     access_token = str(srv.config.get("web_server", {}).get("access_token", "") or "")
 
     # A tunnelled request reaches us from our own loopback, so neither the
-    # localhost shortcut nor an empty whitelist may speak for it. Only a password
+    # localhost shortcut nor the whitelist may speak for it. Only a password
     # session does. See stt/request_origin for why the CF headers can be believed.
     origin = _request_origin()
     transport_trusted = request_origin.is_trusted_transport(origin)
@@ -322,48 +320,8 @@ def check_ip_whitelist():
     if not transport_trusted:
         return False
 
-    whitelist = srv.config.get("web_server", {}).get("settings_ip_whitelist", [])
-
-    # If whitelist is empty, allow all
-    if not whitelist:
-        return True
-
-    client_ip = srv.request.remote_addr
-
-    # Always allow localhost variations
-    localhost_ips = ["127.0.0.1", "::1", "localhost"]
-    if client_ip in localhost_ips:
-        return True
-
-    # Check whitelist (supports both exact IPs and CIDR ranges)
-    try:
-        client_ip_obj = ipaddress.ip_address(client_ip)
-
-        for entry in whitelist:
-            entry = entry.strip()
-            if not entry or entry.startswith("#"):  # Skip comments
-                continue
-
-            try:
-                # Check if entry is a CIDR range (contains /)
-                if "/" in entry:
-                    network = ipaddress.ip_network(entry, strict=False)
-                    if client_ip_obj in network:
-                        return True
-                else:
-                    # Exact IP match
-                    if client_ip == entry:
-                        return True
-            except ValueError:
-                # Invalid entry, skip it
-                print(f"[WARNING] Invalid IP whitelist entry: {entry}")
-                continue
-
-        return False
-    except ValueError:
-        # Invalid client IP format
-        print(f"[WARNING] Invalid client IP format: {client_ip}")
-        return False
+    return request_origin.address_allowed(
+        srv.request.remote_addr, srv.config.get("web_server", {}).get("settings_ip_whitelist"))
 
 
 def _access_log_start_timer():

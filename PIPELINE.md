@@ -344,7 +344,7 @@ parameters. Both are unauthenticated by design — a projector should not need a
 ## Who can reach what
 
 One function gates almost everything, and it tries three things in order. An empty IP whitelist
-means *allow all*; localhost is always allowed.
+means *no other device*; localhost is always allowed.
 
 ```mermaid
 flowchart TD

@@ -30,7 +30,7 @@ Stdlib-only, Flask-free — headers come in as a plain mapping.
 from __future__ import annotations
 
 import ipaddress
-from typing import Mapping, NamedTuple, Optional
+from typing import Iterable, Mapping, NamedTuple, Optional
 
 #: Same machine, over loopback, not via any proxy — the console.
 ORIGIN_LOCAL = "local"
@@ -125,9 +125,37 @@ def is_trusted_transport(origin: RequestOrigin) -> bool:
 
     False for tunnelled requests: their ``remote_addr`` is our own loopback and
     their ``client_ip`` is an arbitrary internet address, so neither the
-    localhost shortcut nor an empty-whitelist "allow all" may apply.
+    localhost shortcut nor the whitelist may apply.
     """
     return not origin.is_tunnelled
+
+
+def address_allowed(remote_addr: Optional[str], whitelist: Optional[Iterable[str]]) -> bool:
+    """Whether a caller may use the settings on its address alone, without a login.
+
+    This computer always may. Any other address must be on the list, as itself or in a range:
+    a blank list lets nobody else in. Only ask this of a trusted transport (above).
+    """
+    address = (remote_addr or "").strip()
+    if not address:
+        return False
+    if _is_loopback(address):
+        return True
+    try:
+        caller = ipaddress.ip_address(address)
+    except ValueError:
+        print(f"[WARNING] Invalid client IP format: {address}")
+        return False
+    for entry in whitelist or ():
+        entry = str(entry).strip()
+        if not entry or entry.startswith("#"):
+            continue
+        try:
+            if caller in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            print(f"[WARNING] Invalid IP whitelist entry: {entry}")
+    return False
 
 
 # ─── SocketIO surface ───────────────────────────────────────────────────────
