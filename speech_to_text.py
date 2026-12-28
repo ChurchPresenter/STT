@@ -2615,7 +2615,7 @@ def _synthesize_supertonic_tts(text, language="en", speed=1.0):
         voice_name = settings.get("supertonic_voice") or tts_backends.DEFAULT_SUPERTONIC_VOICE
         style = _get_supertonic_style(model, voice_name)
 
-        wav, _duration = model.synthesize_wav(
+        wav, _duration = model.synthesize(
             text,
             voice_style=style,
             lang=tts_backends.supertonic_lang(language),
