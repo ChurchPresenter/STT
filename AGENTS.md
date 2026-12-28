@@ -112,6 +112,8 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 | `speech_to_text.py` | Shared state and start-up: settings, sessions, queues, loaded models |
 | `stt/server/` | The server's working parts by subject: routes, translation, TTS, live captions, session databases |
 | `stt/audio_capture.py` | Microphone capture layer |
+| `stt/speech_engines.py`, `stt/engine_install.py` | The streaming speech models offered besides Whisper: pinned files, languages, disk space, install and removal |
+| `stt/streaming_engine.py`, `stt/speech_sidecar.py`, `stt/streaming_asr.py` | Running one of them: its process, the program inside that process, and words into captions |
 | `stt/watchdog.py`, `stt/watchdog_parts/` | Separate process manager: crash recovery, auto-update, headless mode (`--headless`) |
 | `stt/file_mover.py` | SMB/NAS remote file delivery |
 | `templates/` | Jinja2 pages: index, live-settings, model-manager, server-settings, translation, corrections, file-manager, word-highlighting, url-builder. Long pages are outlines that include `templates/parts/<page>/` — a `{% block %}` cannot go in a part |
@@ -130,6 +132,15 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 | `tests/` | Pytest suite: download state, path safety, staging, text utils, watchdog update |
 | `packaging/` | Binary build tooling (build.py, make_icon.py, watchdog.spec, demo.spec) — NOT `build/`, which PyInstaller uses as its workdir |
 | `deploy/` | OS service templates: stt-watchdog.service (systemd), com.stt.watchdog.plist (launchd) |
+
+**A streaming speech model runs beside the server, never in it.** `model.engine` picks one;
+Whisper is the default and the way out when one cannot start or keeps failing
+(`stt/server/live_engine.py`, `worker.engine`). `speech_sidecar.py` runs in its own process with
+the server's Python, and the model's extra libraries sit in its own folder under
+`models/engines/`, installed with `--no-deps` so none of them can bring a second PyTorch. That
+folder is all there is to remove. Everything is pinned by commit and checksum, the model's own
+program code included, which is checked again at every start. In a session these models hear
+the audio once, so nothing that removes Whisper's repeats may be applied to their text.
 
 **A recorded session can be edited, but only deliberately.** `stt/session_edit.py` backs
 the File Manager's Edit button (`/api/file-manager/db-rows` to read at full length,

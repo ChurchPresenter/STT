@@ -27,6 +27,27 @@ def transcribe_live_audio(worker, run):
     """Turn the current audio into text, and into a translation when Whisper does that."""
     # Get language from config
     run.live_language = run.process_config.get("audio", {}).get("language", "auto")
+    run._whisper_translated_text = None
+    run._pass2_timed = []  # (session_start, session_end, text) per pass-2 segment
+    # A streaming model has already heard the audio; its words are waiting in the transcriber.
+    segments = [] if worker.engine is not None else _transcribe_with_whisper(worker, run)
+
+    # Update segments using Whisper-Live's approach
+    # This finalizes all segments except the last one immediately
+    run.result = run.live_transcriber.update_segments(segments, run.chunk_duration)
+
+    run._cjk_filter_enabled = srv.config.get("hallucination_filter", {}).get("cjk_filter_enabled", True)
+    # Music rows are transcribed but auto-denied when the user
+    # hasn't opted in to seeing lyrics (restorable in /corrections).
+    # The threshold in effect is recorded in the deny reason
+    # ('music:<thr>') so Music Sensitivity can be tuned against
+    # each denied row's stored music_prob.
+    run._transcribe_music_enabled = run.process_config.get("speech_type_detection", {}).get("transcribe_detected_music", False)
+    run._music_deny_reason = f"music:{run.process_config.get('speech_type_detection', {}).get('music_prob_threshold', 0.5):g}"
+
+
+def _transcribe_with_whisper(worker, run):
+    """The recognised segments of the rolling buffer."""
     # Get whisper params from config or use defaults
     whisper_params = run.process_config.get("whisper_decoding", {}).get(
         "live_transcription", srv.LIVE_TRANSCRIPTION_PARAMS
@@ -98,8 +119,6 @@ def transcribe_live_audio(worker, run):
 
     # === Whisper Translation Pass (dual-pass) ===
     # If Whisper-based translation is active, run a second pass on the same audio
-    run._whisper_translated_text = None
-    run._pass2_timed = []  # (session_start, session_end, text) per pass-2 segment
     _trans_cfg = run.process_config.get("live_translation", {})
     _trans_method = _trans_cfg.get("translation_method", "nllb")
     _trans_enabled = _trans_cfg.get("enabled", False)
@@ -141,19 +160,13 @@ def transcribe_live_audio(worker, run):
                     print(f"[WHISPER-TRANSLATE] Pass 2: '{run._whisper_translated_text[:80]}'", flush=True)
         except Exception as _wt_err:
             print(f"[WHISPER-TRANSLATE] Pass 2 error: {_wt_err}", flush=True)
+    return segments
 
-    # Update segments using Whisper-Live's approach
-    # This finalizes all segments except the last one immediately
-    run.result = run.live_transcriber.update_segments(segments, run.chunk_duration)
 
-    run._cjk_filter_enabled = srv.config.get("hallucination_filter", {}).get("cjk_filter_enabled", True)
-    # Music rows are transcribed but auto-denied when the user
-    # hasn't opted in to seeing lyrics (restorable in /corrections).
-    # The threshold in effect is recorded in the deny reason
-    # ('music:<thr>') so Music Sensitivity can be tuned against
-    # each denied row's stored music_prob.
-    run._transcribe_music_enabled = run.process_config.get("speech_type_detection", {}).get("transcribe_detected_music", False)
-    run._music_deny_reason = f"music:{run.process_config.get('speech_type_detection', {}).get('music_prob_threshold', 0.5):g}"
+def _strip_repeat(worker, text, saved, **options):
+    """``text`` without what was already saved. Whisper reads the same audio repeatedly; a
+    streaming model hears it once, so there a repeat was spoken."""
+    return text if worker.engine is not None else remove_overlapping_prefix(text, saved, **options)
 
 
 def store_completed_sentences(worker, run):
@@ -182,11 +195,11 @@ def store_completed_sentences(worker, run):
                 continue
             # Remove overlapping prefix from previous saved text
             if run.saved_sentences:
-                segment_text = remove_overlapping_prefix(segment_text, run.saved_sentences[-1])
+                segment_text = _strip_repeat(worker, segment_text, run.saved_sentences[-1])
             # The rolling buffer can re-transcribe words already held in
             # the pending fragment - strip those too
             if segment_text and run.pending_remainder:
-                segment_text = remove_overlapping_prefix(segment_text, run.pending_remainder)
+                segment_text = _strip_repeat(worker, segment_text, run.pending_remainder)
             if not segment_text:
                 continue  # Entire segment was overlap
             batch_parts.append(segment_text)
@@ -481,9 +494,9 @@ def store_finished_phrase(worker, run):
             _phrase_words = (finalized_segment or {}).get('words') or []
             # Remove overlapping prefix from previous saved text
             if segment_text and run.saved_sentences:
-                segment_text = remove_overlapping_prefix(segment_text, run.saved_sentences[-1])
+                segment_text = _strip_repeat(worker, segment_text, run.saved_sentences[-1])
             if segment_text and run.pending_remainder:
-                segment_text = remove_overlapping_prefix(segment_text, run.pending_remainder)
+                segment_text = _strip_repeat(worker, segment_text, run.pending_remainder)
             # Silence boundary: no more words are coming, so flush the
             # held fragment together with (or instead of) the new text
             if run.pending_remainder:
@@ -703,12 +716,12 @@ def show_live_preview(worker, run):
     # segment so the live line stops rewriting itself. Held-back tail
     # words appear when the phrase finalizes (via the DB path). The word
     # confidences are truncated to match the shown prefix.
-    _stabilize = run.process_config.get("audio", {}).get("stabilize_live_text", True)
+    _stabilize = worker.engine is None and run.process_config.get("audio", {}).get("stabilize_live_text", True)
     _stable_current = run._hyp_buffer.stabilize(_raw_current) if _stabilize else _raw_current
     _stable_word_count = len(_stable_current.split())
     # The rolling buffer can hear saved words again; without this
     # they show a second time in front of the new ones.
-    current_text = (remove_overlapping_prefix(_stable_current, run.saved_sentences[-1], log=False)
+    current_text = (_strip_repeat(worker, _stable_current, run.saved_sentences[-1], log=False)
                     if run.saved_sentences else _stable_current)
     _repeated_words = _stable_word_count - len(current_text.split())
     if run.pending_remainder:

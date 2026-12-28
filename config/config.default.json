@@ -2,6 +2,9 @@
   "_comment": "Speech-to-Text Configuration File",
   "_usage": "Edit these values to configure your transcription settings. Command-line arguments will override these defaults.",
   "model": {
+    "engine": "whisper",
+    "_engine_comment": "What listens to the live audio: 'whisper' (the model chosen below) or a streaming model, 'gigaam-v4' or 'nemotron-3.5'. The streaming ones are experimental, need an NVIDIA GPU, and are downloaded only when asked for. If one cannot run, Whisper takes over. Takes effect at the next Start.",
+    "_engine_options": ["whisper", "gigaam-v4", "nemotron-3.5"],
     "type": "whisper",
     "_type_comment": "Model type: 'whisper' (OpenAI), 'huggingface' (Transformers), or 'custom' (local path)",
     "_type_options": [

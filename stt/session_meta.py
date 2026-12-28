@@ -37,6 +37,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
+from stt import speech_engines
 from stt.llm_translate import DEFAULT_SYSTEM_PROMPT_TEMPLATE, build_system_prompt
 from stt.nllb_catalog import TRANSLATION_LANGUAGES, resolve_translation_model_id
 
@@ -159,6 +160,8 @@ def resolve_asr_implementation(model_cfg: Mapping[str, Any]) -> str:
     implementations, and faster-whisper is the default, so a plain "whisper"
     means it was deliberately switched off).
     """
+    if speech_engines.selected({"model": model_cfg}) is not None:
+        return "streaming"
     model_type = model_cfg.get("type") or "whisper"
     if model_type != "whisper":
         return str(model_type)
@@ -168,6 +171,9 @@ def resolve_asr_implementation(model_cfg: Mapping[str, Any]) -> str:
 
 def resolve_asr_model(model_cfg: Mapping[str, Any]) -> str:
     """The configured ASR model id, from whichever sub-block the type selects."""
+    engine = speech_engines.selected({"model": model_cfg})
+    if engine is not None:
+        return engine.id
     model_type = model_cfg.get("type") or "whisper"
     if model_type == "huggingface":
         return _stringify(_section(model_cfg, "huggingface").get("model_id"))

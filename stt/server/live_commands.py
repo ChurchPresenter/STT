@@ -149,6 +149,7 @@ def apply_live_settings(worker, run):
 
                 # Update process_config to use new values throughout
                 run.process_config.update(new_config)
+                srv.keep_model_choice(worker, run)
 
                 # Update hot-reloadable settings
                 if "audio" in new_config:
