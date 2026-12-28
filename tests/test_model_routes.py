@@ -101,3 +101,15 @@ def test_nothing_outside_the_models_folder_can_be_removed(server, route, body):
 def test_the_local_llm_is_not_installed_while_captions_run(server):
     server.state["running"] = True
     assert server.http.post("/api/models/gguf-runtime/install").status_code == 409
+
+
+def test_saving_the_whisper_model_does_not_switch_a_streaming_model_off(server):
+    server.config = {"model": {"type": "whisper", "engine": "gigaam-v4"}}
+    choice = {"live_model": {"type": "whisper", "backend": "faster-whisper", "whisper": {"model": "small"}}}
+    assert server.http.post("/api/models/manager", json=choice).json["success"]
+    assert server.config["model"]["engine"] == "gigaam-v4"
+    assert server.http.get("/api/models/manager").json["live_engine"]["label"] == "GigaAM v4"
+    assert server.http.post("/api/models/sync", json={"direction": "live_to_file"}).json["success"]
+    assert "engine" not in server.config["file_transcription"]["model"]
+    assert server.http.post("/api/models/sync", json={"direction": "file_to_live"}).json["success"]
+    assert server.config["model"]["engine"] == "gigaam-v4"

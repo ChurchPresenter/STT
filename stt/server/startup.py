@@ -14,6 +14,8 @@ from stt import (
     asr_library_routes as _asr_library_routes,
     asr_model_routes as _asr_model_routes,
     demo_mode as _demo_mode,
+    engine_install as _engine_install,
+    engine_routes as _engine_routes,
     fd_limit as _fd_limit,
     file_manager_routes as _file_manager_routes,
     file_mover_routes as _file_mover_routes,
@@ -22,8 +24,20 @@ from stt import (
     voice_model_routes as _voice_model_routes,
 )
 from stt.downloads import download_url_to_file
+from stt.optional_deps import has_nvidia_gpu
+from stt.self_update import find_uv
 
 srv: Any = None
+
+_gpu = (False, 0)
+
+
+def _probed_gpu():
+    """Asked again until it works once: the answer takes seconds, and a card can turn up late."""
+    global _gpu
+    if not _gpu[0]:
+        _gpu = _engine_install.probe_gpu() if has_nvidia_gpu() else (False, 0)
+    return _gpu
 
 
 def attach_route_groups():
@@ -81,6 +95,16 @@ def attach_route_groups():
     )
     _asr_model_routes.register(srv.app, host)
     _asr_library_routes.register(srv.app, host)
+    _engine_routes.register(srv.app, _engine_routes.Host(
+        models_dir=srv.MODELS_DIR,
+        config=lambda: srv.config,
+        save_config=srv.save_config,
+        state_get=lambda *a, **k: srv._ts_get(*a, **k),
+        check_ip_whitelist=lambda *a, **k: srv.check_ip_whitelist(*a, **k),
+        models_not_writable_response=lambda *a, **k: srv._models_not_writable_response(*a, **k),
+        find_uv=lambda: find_uv(srv.BUNDLE_DIR),
+        gpu=_probed_gpu,
+    ))
     _translation_model_routes.register(srv.app, _translation_model_routes.Host(
         app_dir=srv.APP_DIR,
         models_dir=srv.MODELS_DIR,

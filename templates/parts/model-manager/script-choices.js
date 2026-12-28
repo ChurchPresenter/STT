@@ -127,6 +127,8 @@
             const modelTypeSelect = document.getElementById('config_model_type');
             const currentModelType = modelTypeSelect.value;
 
+            updateStreamingNotice();
+
             // Hide all settings first
             document.getElementById('config_live_whisper_settings').style.display = 'none';
             document.getElementById('config_file_whisper_settings').style.display = 'none';
@@ -269,6 +271,9 @@
             const fileSummary = document.getElementById('file_model_summary');
 
             liveSummary.innerHTML = generateModelSummary(modelData.live_model);
+            if (modelData.live_engine) {
+                liveSummary.innerHTML = `<strong>Streaming:</strong> ${modelData.live_engine.label}<br><strong>Stand-in:</strong><br>` + liveSummary.innerHTML;
+            }
             fileSummary.innerHTML = generateModelSummary(modelData.file_transcription_model);
         }
 

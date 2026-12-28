@@ -42,6 +42,11 @@
                             </div>
 
                             <!-- Live Model Settings (moved here) -->
+                            <div id="config_streaming_notice" style="display:none; background: var(--info-bg, var(--bg-tertiary)); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
+                                <small style="color: var(--text-secondary);"><strong id="config_streaming_name"></strong> listens to live audio. The model chosen here takes over if it stops working.</small>
+                                <div style="margin-top: 8px;"><button type="button" class="sync-btn secondary" onclick="selectEngine('whisper')">Use this Whisper model instead</button></div>
+                            </div>
+
                             <div id="config_live_whisper_settings">
                                 <div class="form-group">
                                     <label for="config_live_whisper_model">Whisper Model</label>
@@ -347,6 +352,7 @@
                     <div class="model-tabs" style="display: flex; align-items: center; gap: 10px;">
                         <button class="model-tab active" onclick="switchModelTab('faster_whisper')">⚡ Faster Whisper</button>
                         <button class="model-tab" onclick="switchModelTab('whisper')">🤖 Whisper</button>
+                        <button class="model-tab" onclick="switchModelTab('streaming')">⏱️ Streaming (experimental)</button>
                         <button class="model-tab" onclick="switchModelTab('translation')">🌐 Translation</button>
                         <button class="model-tab" onclick="switchModelTab('tts')">🔊 TTS</button>
                         <button class="model-tab" onclick="switchModelTab('audio_detection')">🎧 Audio Detection</button>
@@ -375,6 +381,18 @@
                                     <div class="model-name">Loading models...</div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Streaming speech models: chosen instead of Whisper for live audio -->
+                    <div id="streaming_models" class="model-list" style="display: none;">
+                        <small style="color: var(--text-secondary); display: block; padding: 12px 18px 0;">
+                            These show words while they are being spoken instead of a few seconds later, for live
+                            transcription only. They are experimental. Your Whisper model stays installed and takes
+                            over if one of them stops working.
+                        </small>
+                        <div id="streaming_models_list" aria-live="polite" aria-label="Streaming model list">
+                            <div class="model-item"><div class="model-info"><div class="model-name">Checking this computer...</div></div></div>
                         </div>
                     </div>
 

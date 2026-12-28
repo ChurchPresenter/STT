@@ -28,6 +28,11 @@
                         <strong>Tip:</strong> Use the <a href="/model-manager" style="color: var(--accent); text-decoration: none; font-weight: 500;">Model Manager</a> to download more models.
                     </small>
 
+                    <div id="live_streaming_notice" style="display: none; margin-top: 12px; background: var(--bg-card); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);">
+                        <small style="color: var(--text-secondary);"><strong id="live_streaming_name"></strong> (experimental) listens to live audio. The model below takes over if it stops working. Change this under Streaming in the <a href="/model-manager" style="color: var(--accent);">Model Manager</a>.</small>
+                        <small id="live_streaming_language" style="display: none; margin-top: 6px; color: var(--warning);"></small>
+                    </div>
+
                     <!-- Model Configuration -->
                     <div class="form-group" style="margin-top: 12px;">
                             <div class="form-group" style="margin-bottom: 12px;">
@@ -92,11 +97,11 @@
                     <input type="number" id="energy_threshold" min="500" max="10000" step="100" value="3500" oninput="updateThresholdDisplay(this.value)">
                 </div>
 
-                <div class="checkbox-group">
+                <div class="checkbox-group" data-whisper-only>
                     <input type="checkbox" id="loudness_normalization">
                     <label for="loudness_normalization">Boost Quiet Audio Before Transcription</label>
                 </div>
-                <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Amplifies quiet input toward a target loudness before it reaches Whisper. Never clips; energy threshold and calibration still see raw levels</div>
+                <div data-whisper-only class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin: -8px 0 8px 0;">Amplifies quiet input toward a target loudness before it reaches Whisper. Never clips; energy threshold and calibration still see raw levels</div>
 
                 <div class="slider-container">
                     <div class="slider-label">
@@ -107,7 +112,7 @@
                     <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Time to wait after speech stops before finalizing transcription</div>
                 </div>
 
-                <div class="slider-container">
+                <div class="slider-container" data-whisper-only>
                     <div class="slider-label">
                         <label for="same_output_threshold">Same Output Threshold</label>
                         <span class="slider-value"><span id="sameOutputValue">7</span></span>
@@ -116,7 +121,7 @@
                     <div class="slider-hint" style="color: var(--text-muted); font-size: 0.8em; margin-top: 4px; display: block;">Number of repeated outputs before text is finalized. Lower = faster, Higher = more stable</div>
                 </div>
 
-                <div class="slider-container">
+                <div class="slider-container" data-whisper-only>
                     <div class="slider-label">
                         <label for="early_release_passes">Early Release of Complete Sentences</label>
                         <span class="slider-value"><span id="earlyReleaseValue">0</span></span>
@@ -160,6 +165,22 @@
                         <option value="ja">Japanese</option>
                         <option value="ko">Korean</option>
                         <option value="zh">Chinese</option>
+                        <option value="ar">Arabic</option>
+                        <option value="bg">Bulgarian</option>
+                        <option value="hr">Croatian</option>
+                        <option value="cs">Czech</option>
+                        <option value="da">Danish</option>
+                        <option value="et">Estonian</option>
+                        <option value="fi">Finnish</option>
+                        <option value="hi">Hindi</option>
+                        <option value="hu">Hungarian</option>
+                        <option value="no">Norwegian</option>
+                        <option value="ro">Romanian</option>
+                        <option value="sk">Slovak</option>
+                        <option value="sv">Swedish</option>
+                        <option value="tr">Turkish</option>
+                        <option value="uk">Ukrainian</option>
+                        <option value="vi">Vietnamese</option>
                     </select>
                     <small style="color: var(--text-secondary); font-size: 0.75em; margin-top: 3px; display: block;">Auto detect uses Whisper's language detection</small>
                 </div>

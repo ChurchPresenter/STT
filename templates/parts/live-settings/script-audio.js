@@ -176,7 +176,9 @@
 
                     // Update live model status
                     const liveStatus = document.getElementById('live_model_status');
-                    if (liveModel.type === 'whisper') {
+                    if (data.live_engine) {
+                        liveStatus.textContent = data.live_engine.label;
+                    } else if (liveModel.type === 'whisper') {
                         // Check for faster-whisper backend
                         const isFasterWhisper = liveModel.backend === 'faster-whisper';
                         const prefix = isFasterWhisper ? 'Faster Whisper' : 'Whisper';

@@ -157,3 +157,21 @@ def test_a_session_records_the_model_that_ran():
     model = {"type": "whisper", "backend": "faster-whisper", "whisper": {"model": "large-v3"}}
     assert asr_row_label({"model": {**model, "engine": "gigaam-v4"}}) == "streaming/gigaam-v4"
     assert asr_row_label({"model": {**model, "engine": "whisper"}}) == "faster-whisper/large-v3"
+
+
+def test_a_card_with_too_little_memory():
+    assert "memory" in speech_engines.machine_problem(GIGAAM, python=(3, 11), cuda=True, gpu_memory_mb=1000)
+    assert speech_engines.machine_problem(GIGAAM, python=(3, 11), cuda=True, gpu_memory_mb=10240) == ""
+
+
+def test_the_graphics_card_is_judged_by_using_it():
+    def answers(code, out):
+        return lambda cmd, **_kw: subprocess.CompletedProcess(cmd, code, out, "")
+
+    def cannot(cmd, **_kw):
+        raise OSError("no python")
+
+    assert engine_install.probe_gpu(run=answers(0, "a warning\n10239\n")) == (True, 10239)
+    assert engine_install.probe_gpu(run=answers(1, "")) == (False, 0)
+    assert engine_install.probe_gpu(run=answers(0, "nonsense")) == (False, 0)
+    assert engine_install.probe_gpu(run=cannot) == (False, 0)

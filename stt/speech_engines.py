@@ -119,12 +119,15 @@ def translation_problem(engine: SpeechEngine, config: Mapping[str, Any]) -> str:
     return f"{engine.label} cannot translate. Choose another translation method, or Whisper as the speech model."
 
 
-def machine_problem(engine: SpeechEngine, *, python: Tuple[int, int], cuda: bool) -> str:
+def machine_problem(engine: SpeechEngine, *, python: Tuple[int, int], cuda: bool, gpu_memory_mb: int = 0) -> str:
     """Why this computer cannot run ``engine``, or an empty string."""
     if not cuda:
         return f"{engine.label} needs an NVIDIA graphics card that STT can use."
     if python < engine.min_python:
         return f"{engine.label} needs Python {engine.min_python[0]}.{engine.min_python[1]} or newer."
+    if 0 < gpu_memory_mb < engine.gpu_memory_mb:
+        return (f"{engine.label} needs {_gb(engine.gpu_memory_mb * 1024**2)} of graphics card memory. "
+                f"This card has {_gb(gpu_memory_mb * 1024**2)}.")
     return ""
 
 

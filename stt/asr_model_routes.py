@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, Optional
 
 from stt import downloads as _downloads
 from stt import model_files as _model_files
+from stt import speech_engines
 from stt import tts_backends
 from stt.asr_catalog import WHISPER_MODEL_SIZES, get_faster_whisper_models_list
 from stt.downloads import (
@@ -483,6 +484,7 @@ def register(app: Any, host: Host) -> None:
 
             # Get live transcription model config
             live_model_config = host.config().get("model", {})
+            engine = speech_engines.selected(host.config())
 
             # Get file transcription model config
             ft_config = host.config().get("file_transcription", {})
@@ -495,6 +497,9 @@ def register(app: Any, host: Host) -> None:
             return jsonify(
                 {
                     "success": True,
+                    # The streaming model in Whisper's place, or null (stt/engine_routes.py)
+                    "live_engine": {"id": engine.id, "label": engine.label, "languages": list(engine.languages)}
+                    if engine else None,
                     "live_model": {
                         "type": live_model_config.get("type", "whisper"),
                         "backend": live_model_config.get("backend", ""),
@@ -562,7 +567,10 @@ def register(app: Any, host: Host) -> None:
             # Update live transcription model config
             if "live_model" in data:
                 live_model = data["live_model"]
-                host.config()["model"] = {"type": live_model.get("type", "whisper")}
+                # The streaming model is chosen on its own (stt/engine_routes.py); saving the
+                # Whisper model, which is then its stand-in, must not switch it off.
+                engine = (host.config().get("model") or {}).get("engine", "whisper")
+                host.config()["model"] = {"engine": engine, "type": live_model.get("type", "whisper")}
 
                 if live_model.get("type") == "whisper":
                     host.config()["model"]["whisper"] = {
@@ -645,6 +653,7 @@ def register(app: Any, host: Host) -> None:
             if direction == "live_to_file":
                 # Copy live model config to file transcription
                 live_model_config = host.config().get("model", {}).copy()
+                live_model_config.pop("engine", None)  # live only
 
                 if "file_transcription" not in host.config():
                     host.config()["file_transcription"] = {}
@@ -660,7 +669,8 @@ def register(app: Any, host: Host) -> None:
                 )
 
                 if ft_model_config:
-                    host.config()["model"] = ft_model_config
+                    engine = (host.config().get("model") or {}).get("engine", "whisper")
+                    host.config()["model"] = {**ft_model_config, "engine": engine}
                     message = "File transcription model configuration copied to live"
                 else:
                     return jsonify(

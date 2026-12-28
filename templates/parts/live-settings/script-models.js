@@ -122,12 +122,32 @@
         /**
          * Load current live model configuration from server
          */
+        // The streaming model listening in Whisper's place, or null.
+        let liveEngine = null;
+
+        function updateLiveEngineUI() {
+            document.querySelectorAll('[data-whisper-only]').forEach(el => { el.style.display = liveEngine ? 'none' : ''; });
+            document.getElementById('live_streaming_notice').style.display = liveEngine ? 'block' : 'none';
+            if (!liveEngine) return;
+            document.getElementById('live_streaming_name').textContent = liveEngine.label;
+            const select = document.getElementById('live_language');
+            const known = select.value === 'auto' || liveEngine.languages.includes(select.value.split('-')[0]);
+            const warning = document.getElementById('live_streaming_language');
+            warning.style.display = known ? 'none' : 'block';
+            const option = select.options[select.selectedIndex];
+            warning.textContent = known ? '' : `${liveEngine.label} does not understand ${option ? option.text : select.value}, so transcription will not start. Choose another language, or Whisper.`;
+        }
+
+        document.getElementById('live_language').addEventListener('change', updateLiveEngineUI);
+
         async function loadLiveModelConfig() {
             try {
                 const response = await fetch('/api/models/manager');
                 const data = await response.json();
 
                 if (data.success) {
+                    liveEngine = data.live_engine;
+                    updateLiveEngineUI();
                     const liveModel = data.live_model;
                     const modelName = liveModel.whisper?.model || 'tiny';
 
