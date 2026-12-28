@@ -103,24 +103,37 @@ def spoken(text, start=0.0, pace=0.4, pauses=()):
     return out
 
 
-LONG = "we came here today from many different towns and villages all across the land, and we sing together"
+LONG = "we came here today from very many different towns and small villages all across the wide green land, and we sing"
+
+
+def test_the_end_of_a_word_already_closed_is_dropped():
+    a = SentenceAssembler()
+    a.add(words(" Go", " home"))
+    a.flush()
+    assert a.add(words(".", " Then")) == [] and join_words(a.current) == "Then"
 
 
 def test_a_long_sentence_is_closed_at_its_comma():
     a = SentenceAssembler()
-    assert texts(a.add(spoken(LONG))) == ["we came here today from many different towns and villages all across the land,"]
-    assert join_words(a.current) == "and we sing together"
+    assert texts(a.add(spoken(LONG))) == ["we came here today from very many different towns and small villages all across the wide green land,"]
+    assert join_words(a.current) == "and we sing"
 
 
 def test_a_long_sentence_is_closed_at_a_pause():
     a = SentenceAssembler()
-    assert texts(a.add(spoken(LONG.replace(",", ""), pauses={15: 1.0}))) == [
-        "we came here today from many different towns and villages all across the land and"]
+    assert texts(a.add(spoken(LONG.replace(",", ""), pauses={19: 1.1}))) == [
+        "we came here today from very many different towns and small villages all across the wide green land and"]
 
 
 def test_slow_speech_counts_by_time():
     a = SentenceAssembler()
-    assert texts(a.add(spoken("and so we came up to the hill, then rested", pace=1.2))) == ["and so we came up to the hill,"]
+    assert texts(a.add(spoken("and so we came up to the hill, then rested", pace=1.5))) == ["and so we came up to the hill,"]
+
+
+def test_a_dash_stays_with_the_words_before_it():
+    a = SentenceAssembler()
+    done = texts(a.add(spoken(LONG.replace("land, and", "land, \u2014 and"))))
+    assert done[0].endswith("land, \u2014") and join_words(a.current) == "and we sing"
 
 
 def test_a_short_sentence_keeps_its_commas_and_pauses():

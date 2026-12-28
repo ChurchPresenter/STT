@@ -30,6 +30,7 @@ IDLE_STRETCH = 60.0
 #: already in the audio they were given; without this its first syllable would be lost.
 OVERLAP = 0.9
 MAX_RAM_MB = 6000
+#: (text, start, end). The text begins with a space, or it continues the piece before it.
 Word = Tuple[str, float, float]
 
 
@@ -80,18 +81,36 @@ class TextToWords:
 
     def __init__(self) -> None:
         self._held = ""
+        self._open = False  # the last word was let go before anything followed it
 
     def add(self, text: str, now: float, *, last: bool = False) -> List[Word]:
         self._held += text
         cut = len(self._held) if last else max(self._held.rfind(" "), self._held.rfind("\n")) + 1
         done, self._held = self._held[:cut], self._held[cut:]
         # Spread back from now at a speaking pace: only their order and rough place matter.
-        words = done.split()
+        words = [" " + w for w in done.split()]
+        if words:
+            if self._open and not done[0].isspace():
+                words[0] = words[0][1:]
+            self._open = not done[-1].isspace()
+        elif done:
+            self._open = False
         return [(w, now - 0.3 * (len(words) - i), now - 0.3 * (len(words) - i - 1)) for i, w in enumerate(words)]
 
 
+def late_ending(released: str, now: str) -> Tuple[str, bool]:
+    """What has been added to the last word since it was let go, and whether that word is over.
+
+    A word is let go at a gap, and its full stop often comes just after. Both texts are
+    everything the model has written in this stretch.
+    """
+    added = now[len(released):] if now.startswith(released) else " "
+    ending = added.split(None, 1)[0] if added and not added[0].isspace() else ""
+    return ending, len(ending) < len(added)
+
+
 def message(words: List[Word], offset: float, heard: float) -> dict:
-    return {"words": [{"text": " " + text.strip(), "start": round(offset + max(0.0, start), 3),
+    return {"words": [{"text": text.rstrip(), "start": round(offset + max(0.0, start), 3),
                        "end": round(offset + max(0.0, end), 3)} for text, start, end in words if text.strip()],
             "audio": round(heard, 3)}
 
@@ -144,8 +163,14 @@ def run_gigaam(folder: str, language: str, feed: AudioFeed, ready: Callable[[], 
     tail, held = b"", False
     overlap = int(OVERLAP * RATE) * 2
 
+    tokenizer = stream._decoders["e2e"][1].tokenizer
+    released: Optional[str] = None  # the text so far when a word was let go, until that word is over
+
+    def written() -> str:
+        return "".join(tokenizer.id_to_str(t) for t in stream.decoder_states["e2e"].tokens).replace("\u2581", " ")
+
     def send(result: Any, before: float = float("inf")) -> None:
-        emit([(w.text, w.start, w.end) for w in result["e2e"].words or [] if w.start < before],
+        emit([(" " + w.text.strip(), w.start, w.end) for w in result["e2e"].words or [] if w.start < before],
              offset, offset + heard)
 
     while True:
@@ -154,13 +179,18 @@ def run_gigaam(folder: str, language: str, feed: AudioFeed, ready: Callable[[], 
             result = hear(raw)
             heard += len(raw) / 2 / RATE
             count = len(stream.decoder_states["e2e"].tokens)
+            if released is not None and count != seen:
+                ending, over = late_ending(released, written())
+                if ending:
+                    emit([(ending, heard, heard)], offset, offset + heard)
+                released = None if over else released + ending
             send(result)
             if count != seen:
                 seen, last, held = count, heard, True
             elif held and last is not None and heard - last >= GAP:
                 held = False
-                tokenizer = stream._decoders["e2e"][1].tokenizer
                 send({"e2e": stream._publish(tokenizer, stream.decoder_states["e2e"], True)})
+                released = written()
             tail = (tail + raw)[-overlap:]
         if len(raw) < step * 2:
             send(stream.flush())
@@ -170,6 +200,7 @@ def run_gigaam(folder: str, language: str, feed: AudioFeed, ready: Callable[[], 
             feed.put_back(tail)
             stream.reset_state()
             offset, heard, seen, last, tail, held = offset + heard - OVERLAP, 0.0, 0, None, b"", False
+            released = None
 
 
 def run_nemotron(folder: str, language: str, feed: AudioFeed, ready: Callable[[], None],
