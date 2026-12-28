@@ -304,7 +304,7 @@
       "smb_username": "",
       "_smb_username_comment": "Username for SMB/network share authentication (leave empty for local paths)",
       "smb_password": "",
-      "_smb_password_comment": "Password for SMB/network share authentication (stored in plain text - use with caution)",
+      "_smb_password_comment": "Password for SMB/network share authentication (stored in plain text, because STT copies files with nobody there to type it: give STT a separate login on the NAS, with access to this folder only)",
       "smb_domain": "",
       "_smb_domain_comment": "Domain for SMB authentication (optional, can be empty)",
       "source_patterns": [
