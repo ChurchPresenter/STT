@@ -15,7 +15,7 @@ real captions from a service:
   mistranslated"
 
 So a caption is only usable if it survives validation, and unusable output must be
-*rejected* (returning None so the caller falls back to the NMT model) rather than
+*rejected* (returning None so the caller shows the original text) rather than
 displayed. A wrong caption in front of a congregation is worse than a late one.
 
 Stdlib-only and free of provider SDKs so it can be unit-tested without a model: the
@@ -302,30 +302,6 @@ def resolve_prompt_style(configured: Optional[str], *names: Optional[str]) -> st
     return PROMPT_STYLE_CHAT
 
 
-# What a caption does when the LLM declines it — a timeout, a transport error, or a
-# reply that fails validation. Same vocabulary as remote.fallback deliberately: "skip"
-# shows the original text there too, and an operator who has met one of these should not
-# have to learn a second word for it.
-#
-# "nmt" hands the caption to the NLLB/MADLAD model, which means those weights load on the
-# first declined caption and stay resident for the session — several GB to serve roughly
-# one caption in a hundred. "skip" shows the source text untranslated and never loads
-# them, which on a memory-bound box is the room a larger and better LLM needs.
-FALLBACK_NMT = "nmt"
-FALLBACK_SKIP = "skip"
-FALLBACKS = (FALLBACK_NMT, FALLBACK_SKIP)
-
-
-def resolve_fallback(configured: Optional[str]) -> str:
-    """The fallback behaviour to use: always "nmt" or "skip", never anything else.
-
-    Defaults to "nmt" for an unrecognised value, because that is the reading under which
-    a declined caption still gets translated. "skip" is a deliberate choice about what
-    stays in memory and must be spelled correctly to take effect.
-    """
-    fallback = (configured or FALLBACK_NMT).strip().lower()
-    return fallback if fallback in FALLBACKS else FALLBACK_NMT
-
 
 def uses_system_prompt(style: str) -> bool:
     """Whether this style carries a system prompt at all.
@@ -496,7 +472,7 @@ def retry_system_prompt(system_prompt: str, reason: Optional[str]) -> Optional[s
 
     Returning None is the important half: a retry is only worth a caption's latency
     where the model plausibly had the answer and broke a stated rule. The caller must
-    treat None as "fall back to the NMT model now", and must never retry a call that
+    treat None as "show the original text", and must never retry a call that
     failed or timed out — that budget is already spent, and a second attempt would
     push a slow caption past the point where it is worth showing at all.
     """
@@ -869,7 +845,7 @@ def validate_translation(raw: Optional[str], source: str, target_lang: str, *,
     Thin wrapper over :func:`check_translation`, which carries the rules and also
     names the rule that fired. Callers on the caption path only need the text.
 
-    None means "fall back to the NMT model" — never "show this". Rejects, in order:
+    None means "show the original text instead". Rejects, in order:
     empty output; a refusal; a reasoning or narration opener; wrong-script output
     (the source language leaking through); multi-paragraph output; output far
     longer than the source, which is how commentary and recitation present; and
@@ -1011,9 +987,8 @@ def word_count(text: str) -> int:
 #
 # The output side above rejects a bad caption. This side keeps one from being asked
 # for at all: llama.cpp raises once the prompt exceeds n_ctx, and that surfaces as a
-# generic exception the caller can only turn into a fallback. Measuring the input
-# first lets context be shed instead, which keeps the LLM on captions that would
-# otherwise be handed to the NMT model.
+# generic exception the caller can only turn into an untranslated caption. Measuring
+# the input first lets context be shed instead.
 #
 # Characters per token, by script. A BPE vocabulary trained mostly on English splits
 # Cyrillic far harder than Latin — often to two or three tokens per word — so the two
@@ -1102,7 +1077,7 @@ def fit_context_prefix(context_texts: Sequence[str], target_text: str, budget: i
 # "better" model and get strictly worse captions: it emits its chain of thought
 # into the reply, which consumes the token budget before the translation and which
 # several of them will not disable. validate_translation catches the output, so
-# every caption falls back — a slower, weaker service than the model it replaced.
+# no caption is translated.
 #
 # Matched on the name because the alternative is finding out after a multi-GB
 # download and a service. Names are normalised to lowercase with separators

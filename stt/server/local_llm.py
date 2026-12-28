@@ -9,7 +9,6 @@ import time
 from stt.coercion import coerce_float, coerce_int
 from stt.llm_translate import (
     DEFAULT_SYSTEM_PROMPT_TEMPLATE as _DEFAULT_LLM_SYSTEM_PROMPT,
-    FALLBACK_SKIP as _LLM_FALLBACK_SKIP,
     PROMPT_STYLE_TRANSLATEGEMMA as _LLM_STYLE_TRANSLATEGEMMA,
     build_chat_messages as _llm_chat_messages,
     build_chat_payload as _llm_chat_payload,
@@ -21,7 +20,6 @@ from stt.llm_translate import (
     input_fits as _llm_input_fits,
     input_token_budget as _llm_input_budget,
     local_model_path as _llm_local_model_path,
-    resolve_fallback as _llm_resolve_fallback,
     resolve_gpu_layers as _llm_resolve_gpu_layers,
     resolve_prompt_style as _llm_prompt_style,
     retry_system_prompt as _llm_retry_prompt,
@@ -368,34 +366,20 @@ def _llm_retry_enabled(llm_cfg):
     return value if isinstance(value, bool) else str(value).strip().lower() not in ("0", "false", "no", "off")
 
 
-def _llm_fallback_is_skip():
-    """Whether a declined caption shows the source instead of loading the NMT model.
-
-    Thin wrapper over stt.llm_translate.resolve_fallback so the caption path and the
-    settings route resolve the value the same way — the vocabulary and its default live
-    in one place, next to the prompt styles.
-    """
-    llm_cfg = srv.config.get("live_translation", {}).get("llm") or {}
-    return _llm_resolve_fallback(llm_cfg.get("fallback")) == _LLM_FALLBACK_SKIP
-
-
 def _warm_local_llm(target_lang=None):
     """Load and pin the translation LLM by translating one throwaway caption.
 
     Loading is lazy, so without this the cost lands on whoever speaks first. A
     6.8 GB GGUF takes ~15 s cold, and a measured service opened with six captions
     — 56 seconds — shown untranslated while it loaded, because nothing warmed it
-    and the fallback is deliberately absent.
+    and nothing stands in for it.
 
     Called at transcription start on the machine that translates: locally by
     start_transcription, and on an offload server by /api/translate/preload when
     its paired client starts. The operator's lead time before the service is when
     this should be paid, and it usually is.
 
-    Deliberately does NOT warm the NMT fallback. Measured on a 10 GB card, holding
-    Whisper (4202 MiB) and the NMT model (3558 MiB) left 1976 MiB, the LLM could
-    not fit, and every caption timed out into the fallback — the LLM never ran.
-    The fallback still loads lazily if it is ever needed.
+    It is the only translation model loaded for the session.
     """
     lt = srv.config.get("live_translation", {})
     target = target_lang or lt.get("target_language", "en")
@@ -406,7 +390,7 @@ def _warm_local_llm(target_lang=None):
                               timeout_override=warm_s) is not None:
             print("[WARM] LLM translation warmed and pinned")
             return True
-        print("[WARM] LLM warm-up returned no usable text; captions will fall back")
+        print("[WARM] LLM warm-up returned no usable text; captions will stay in their own language")
     except Exception as e:
         print(f"[WARM] LLM warm-up failed: {e}")
     return False
@@ -414,13 +398,13 @@ def _warm_local_llm(target_lang=None):
 
 def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                        llm_cfg_override=None, return_raw=False):
-    """Translate one caption with an LLM. Returns the caption, or None to fall back.
+    """Translate one caption with an LLM. Returns the caption, or None to decline it.
 
-    None means "use the NMT model instead". An LLM can return its own reasoning, a
+    None means "show the original text". An LLM can return its own reasoning, a
     refusal, the source language untouched, or — measured over a real service — a
     scripture reference followed by the recited passage. A wrong caption in front of a
-    congregation is worse than a slower one, so anything that fails validation is
-    declined here and the caller falls through to the NMT path.
+    congregation is worse than an untranslated one, so anything that fails validation is
+    declined here.
 
     ``endpoint`` is the full chat URL so one code path serves any OpenAI-compatible
     server: Ollama (``/api/chat``), llama-server, LM Studio, vLLM or a hosted API
@@ -428,7 +412,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
     """
     if srv.DEMO:
         # An arbitrary URL, sent caption text and an Authorization header. None is the
-        # documented "fall back to the NMT path" answer, so callers already handle it.
+        # documented "declined" answer, so callers already handle it.
         return None
     llm_cfg = llm_cfg_override if llm_cfg_override is not None else (
         srv.config.get("live_translation", {}).get("llm") or {})
@@ -478,7 +462,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
     if is_local:
         # Too long for the context window is a decline, not an attempt. llama.cpp
         # raises once the prompt exceeds n_ctx, which reaches the caller as a generic
-        # failure; measuring first turns that into the same orderly fallback every
+        # failure; measuring first turns that into the same orderly decline every
         # other rejection takes. Only the local provider is checked — n_ctx sizes the
         # Llama() we construct here, and says nothing about an endpoint model's window.
         # Live captions never come near this (p99.9 is 40 words, and the run-on valve
@@ -528,9 +512,8 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
     if (llm_cfg.get("api_key") or "").strip():
         headers["Authorization"] = f"Bearer {llm_cfg['api_key'].strip()}"
     # A cold model load takes far longer than a caption's budget, so the warm-up call
-    # passes its own timeout. Without that the warm-up times out, the NMT fallback
-    # loads instead, and it then occupies the VRAM the LLM needed — after which the
-    # LLM can never fit, and every caption falls back forever.
+    # passes its own timeout. Without that the warm-up times out and the
+    # first captions go untranslated.
     timeout = (timeout_override if timeout_override is not None
                else coerce_float(llm_cfg.get("timeout_ms"), 8000, lo=500, hi=60000) / 1000.0)
 

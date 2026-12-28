@@ -14,7 +14,6 @@ from stt.llm_translate import (
     PROMPT_STYLES as _LLM_PROMPT_STYLES,
     build_system_prompt as _llm_system_prompt,
     effective_context_window as _effective_context_window,
-    resolve_fallback as _llm_resolve_fallback,
     uses_local_llm as _uses_local_llm,
 )
 from stt.nllb_catalog import TRANSLATION_LANGUAGES, languages_for_method, supported_target
@@ -128,7 +127,7 @@ def save_translation_settings():
         _remote = dict(srv.config.get("live_translation", {}).get("remote", {}) or {})
         _remote["enabled"] = bool(data["remote"].get("enabled", False))
         _remote["endpoint"] = str(data["remote"].get("endpoint", ""))
-        _remote["fallback"] = "local" if data["remote"].get("fallback") == "local" else "skip"
+        _remote.pop("fallback", None)  # from versions that could switch to another model
         # Which model Machine B should run (chosen from B's downloaded models).
         _remote["model"] = str(data["remote"].get("model", _remote.get("model", "")) or "")
         # Whether to push glossary/dictionary edits to B immediately.
@@ -153,11 +152,7 @@ def save_translation_settings():
         if "prompt_style" in _sent:
             _style = str(_sent.get("prompt_style") or "auto").strip().lower()
             _llm["prompt_style"] = _style if _style in _LLM_PROMPT_STYLES else "auto"
-        # Fallback behaviour is a closed set too, and it decides whether several GB of
-        # NMT weights are ever loaded — an unrecognised value must resolve to "nmt", the
-        # reading under which a declined caption still gets translated.
-        if "fallback" in _sent:
-            _llm["fallback"] = _llm_resolve_fallback(_sent.get("fallback"))
+        _llm.pop("fallback", None)  # from versions that could switch to another model
         if "retry_on_reject" in _sent:
             _llm["retry_on_reject"] = bool(_sent.get("retry_on_reject"))
         # n_gpu_layers is "auto" or an int, so it is kept as a string-or-number
@@ -228,16 +223,14 @@ def save_translation_settings():
         # Skip eager loading if this machine serves remote clients (Machine B) —
         # model will be loaded when Machine A starts transcription via /api/translate/preload
         _remote = srv.config.get("live_translation", {}).get("remote", {}) or {}
-        _offload_no_local = (bool(_remote.get("enabled") and _remote.get("endpoint"))
-                             and _remote.get("fallback", "skip") == "skip")
+        _no_local_nmt = bool(_remote.get("enabled") and _remote.get("endpoint")) or new_method == "llm"
         if srv._trusted_translation_clients:
             if was_enabled and (model_changed or method_changed):
                 # Model changed — unload old one, new one loads on next request/preload
                 threading.Thread(target=srv.unload_live_translation_model, daemon=True).start()
-        elif _offload_no_local:
-            # Offloading with fallback=skip: this machine never runs a local NLLB
-            # model (Machine B does the translating), so don't download/load one —
-            # this is what avoids downloading the model on both machines.
+        elif _no_local_nmt:
+            # Machine B or the LLM does the translating, so the NLLB/MADLAD model never
+            # runs here and must not be downloaded or loaded.
             if was_enabled:
                 threading.Thread(target=srv.unload_live_translation_model, daemon=True).start()
         else:
@@ -485,14 +478,6 @@ def get_translation_status():
         "remote_active": remote_active,
         "remote_endpoint": remote_cfg.get("endpoint", "") if remote_active else "",
         "remote_reachable": srv._check_remote_reachable(srv._get_remote_endpoint_safe()) if remote_active else None,
-        "remote_fallback": remote_cfg.get("fallback", "skip"),
-        # Whether the "fall back to local translation" choice can actually be
-        # honoured. It silently becomes "skip" when no local model is on disk,
-        # and both look the same on screen: untranslated captions. Reported so
-        # the page can say so before a service rather than during one. null when
-        # the choice is not in play (not offloading, or set to skip).
-        "local_fallback_ready": srv._local_fallback_ready() if (
-            remote_active and remote_cfg.get("fallback", "skip") == "local") else None,
         "cache_size": srv.get_translation_cache().get_size(),
         "is_transcription_running": srv.transcription_state.get("running", False),
         # Device the local NLLB model actually landed on ('cuda'/'mps'/'cpu',
@@ -539,8 +524,6 @@ def get_translation_status():
         "llm_n_ctx": (coerce_int(_llm_cfg.get("n_ctx"), 2048, lo=srv._LLM_MIN_N_CTX, hi=32768)
                       if (_using_llm and _llm_local) else None),
         "llm_retry_on_reject": srv._llm_retry_enabled(_llm_cfg) if _using_llm else None,
-        "llm_fallback": ((_llm_cfg.get("fallback") or "nmt").strip().lower()
-                         if _using_llm else None),
         "llm_context_window": _effective_context_window(trans_config) if _using_llm else None,
         # The effective prompt, built exactly as the caption path builds it — not the
         # configured value, which is usually blank and says nothing about what was sent.

@@ -18,24 +18,19 @@ class Engine:
         self.language = language
         return self.ok
 
+    def ready(self):
+        return self.ok
+
     def stop(self, grace=0.0):
         self.stopped = grace
-
-
-class Whisper(SimpleNamespace):
-    pass
 
 
 @pytest.fixture
 def server(monkeypatch):
     srv = SimpleNamespace(
         MODELS_DIR="/nowhere", stages=[], transcription_state={}, _transcription_state_lock=contextlib.nullcontext(),
-        configured_timezone=timezone.utc, stamps=[], ready=True,
-        ModelFactory=SimpleNamespace(load_model=lambda model, gpu: ("whisper", None, "faster_whisper")),
-        WhisperLiveTranscriber=Whisper)
+        configured_timezone=timezone.utc)
     srv._worker_stage = srv.stages.append
-    srv._selected_model_downloaded = lambda config: srv.ready
-    srv._set_asr_row_stamp = lambda conn, label: srv.stamps.append(label)
     monkeypatch.setattr(live_engine, "srv", srv)
     return srv
 
@@ -63,11 +58,11 @@ def test_whisper_keeps_its_second_of_audio():
     assert live_engine.live_chunk_seconds({"model": {"engine": "gigaam-v4"}}) == 0.25
 
 
-def test_a_model_that_is_not_downloaded_leaves_whisper_to_it(server):
+def test_a_model_that_cannot_run_says_why_and_nothing_else_starts(server):
     worker, run = session()
-    assert live_engine.start_live_engine(worker, run) is None
-    assert worker.engine is None and run.process_config["model"]["engine"] == "whisper"
-    assert run._asr_baseline_label == "faster-whisper/large-v3"
+    with pytest.raises(RuntimeError, match="GigaAM v4 cannot run: it is not fully downloaded"):
+        live_engine.start_live_engine(worker, run)
+    assert worker.engine is None and run.process_config["model"]["engine"] == "gigaam-v4"
 
 
 def test_a_healthy_model_is_left_alone(server):
@@ -76,27 +71,21 @@ def test_a_healthy_model_is_left_alone(server):
     assert worker.engine is not None and worker.engine.language == "auto"
 
 
-def test_whisper_takes_over_on_the_same_clock_and_nothing_said_is_lost(server):
-    worker, run = session(Engine(ok=False))
-    run.live_transcriber.add_frames(bytes(16000 * 2 * 10))
-    say(run, "an unfinished")
-    live_engine.keep_engine_running(worker, run)
-    assert (worker.engine, worker.audio_model, worker.model_type) == (None, "whisper", "faster_whisper")
-    assert run.live_transcriber.timestamp_offset == run.live_transcriber.frames_offset == 10.0
-    assert run.pending_remainder == "an unfinished"
-    assert server.stamps == ["faster-whisper/large-v3"]
-    assert server.transcription_state["loaded_model"] == "large-v3"
-
-
-def test_without_a_whisper_model_it_keeps_trying_but_not_all_the_time(server):
-    server.ready = False
+def test_a_model_that_keeps_failing_is_tried_again_and_the_page_says_so(server, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(live_engine.time, "monotonic", lambda: now[0])
     engine = Engine(ok=False)
     worker, run = session(engine)
     live_engine.keep_engine_running(worker, run)
     assert worker.engine is engine and engine.restarts == 0
+    assert "GigaAM v4 keeps stopping" in server.transcription_state["error"]
     engine.language = None
     live_engine.keep_engine_running(worker, run)
     assert engine.language is None  # waiting
+    now[0] += live_engine.RETRY_SECONDS
+    engine.ok = True
+    live_engine.keep_engine_running(worker, run)
+    assert worker.engine is engine and server.transcription_state["error"] is None
 
 
 def test_changing_the_setting_does_not_relabel_a_running_session(server):

@@ -30,7 +30,6 @@
                     const remoteCfg = currentSettings.remote || {};
                     document.getElementById('remote_translation_enabled').checked = remoteCfg.enabled || false;
                     document.getElementById('remote_translation_endpoint').value = remoteCfg.endpoint || '';
-                    document.getElementById('remote_translation_fallback').value = remoteCfg.fallback || 'skip';
                     document.getElementById('remote_sync_dictionary').checked = remoteCfg.sync_dictionary_on_edit !== false;
                     toggleRemoteFields();
 
@@ -40,7 +39,7 @@
                     // and re-select the saved model within it.
                     const translationMethod = currentSettings.translation_method || 'nllb';
                     document.getElementById('translation_method').value = translationMethod;
-                    // '' means "None — no fallback model"; only an ABSENT key takes the default.
+                    // '' means "None"; only an ABSENT key takes the default.
                 const modelValue = currentSettings.translation_model === undefined
                     ? 'facebook/nllb-200-distilled-600M' : currentSettings.translation_model;
                     await loadNLLBModels(translationMethod, modelValue);
@@ -237,7 +236,6 @@
                 remote: {
                     enabled: document.getElementById('remote_translation_enabled').checked,
                     endpoint: document.getElementById('remote_translation_endpoint').value.trim(),
-                    fallback: document.getElementById('remote_translation_fallback').value,
                     sync_dictionary_on_edit: document.getElementById('remote_sync_dictionary').checked,
                 },
                 translation_count: parseInt(document.getElementById('translation_alternatives').value),

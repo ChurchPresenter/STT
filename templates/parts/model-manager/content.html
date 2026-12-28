@@ -43,7 +43,7 @@
 
                             <!-- Live Model Settings (moved here) -->
                             <div id="config_streaming_notice" style="display:none; background: var(--info-bg, var(--bg-tertiary)); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
-                                <small style="color: var(--text-secondary);"><strong id="config_streaming_name"></strong> listens to live audio. The model chosen here takes over if it stops working.</small>
+                                <small style="color: var(--text-secondary);"><strong id="config_streaming_name"></strong> listens to live audio. The model chosen here is not used.</small>
                                 <div style="margin-top: 8px;"><button type="button" class="sync-btn secondary" onclick="selectEngine('whisper')">Use this Whisper model instead</button></div>
                             </div>
 
@@ -218,25 +218,13 @@
                             <small id="config_translation_model_hint">Select from downloaded NLLB &amp; MADLAD models</small>
                         </div>
 
-                        <!-- Sits under the model it governs: on an LLM session the control
-                             above chooses the fallback model, and these two say when it is
-                             used at all. Hidden on every other engine, where nothing
-                             declines a caption. Wording matches the Translations page. -->
-                        <div id="config_llm_fallback_group" style="display:none;">
-                            <div class="form-group">
-                                <label for="config_llm_fallback">If the LLM declines a caption</label>
-                                <select id="config_llm_fallback">
-                                    <option value="nmt">Use the fallback model (NLLB/MADLAD)</option>
-                                    <option value="skip">Show the original text — no fallback weights in memory</option>
-                                </select>
-                                <small>The fallback model loads on the first declined caption and stays resident for the session — several GB to serve roughly one caption in a hundred. "Show the original text" never loads it, which on a memory-bound machine is the room a larger LLM needs. Choosing <strong>None</strong> above has the same practical effect.</small>
-                            </div>
+                        <div id="config_llm_retry_group" style="display:none;">
                             <div class="form-group">
                                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                                     <input type="checkbox" id="config_llm_retry_on_reject" style="width:auto;">
                                     Retry once when a caption fails validation
                                 </label>
-                                <small>Asks the model again with the broken rule named, before falling back. Costs a second call only on the captions that are rejected; never after a timeout, and not available under the TranslateGemma prompt format.</small>
+                                <small>Asks the model again with the broken rule named; if that fails too, the original text is shown. Costs a second call only on the captions that are rejected; never after a timeout, and not available under the TranslateGemma prompt format.</small>
                             </div>
                         </div>
 
@@ -431,7 +419,7 @@
                                 <small style="color: #ffcc00;">
                                     <strong>llama-cpp-python is not installed.</strong> You can still download a
                                     model here, but running it in-process needs this package.
-                                    Without it, LLM translation falls back to the NMT model.
+                                    Without it, captions are not translated by the LLM.
                                 </small>
                                 <div style="margin-top: 8px;">
                                     <button type="button" id="gguf_runtime_install_btn" class="btn btn-primary" onclick="installGgufRuntime()">

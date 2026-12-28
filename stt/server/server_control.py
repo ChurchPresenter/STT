@@ -369,7 +369,7 @@ def _run_optional_dep_preflight():
     production actually starts: the launchd plist and the systemd unit both exec this
     script directly, so a crash restart, a reboot or the watchdog never touched the
     wrapper's copy of it. A venv rebuild drops llama-cpp-python (requirements.txt omits it
-    on purpose), get_local_llm() then returns None, and llm.fallback="skip" hands every
+    on purpose), get_local_llm() then returns None, and the caption path hands every
     caption back untranslated with HTTP 200 — which is how a live service ran 45 minutes on
     passthrough captions with nothing but one log line per caption to show for it.
 

@@ -19,7 +19,6 @@ from stt.ct2_translate import (
     score_to_confidence as _ct2_score_to_confidence,
     strip_target_prefix as _ct2_strip_target_prefix,
 )
-from stt.llm_translate import local_model_path as _llm_local_model_path
 from stt.model_disk import model_presence
 from stt.nllb_catalog import (
     NLLB_LANG_CODES,
@@ -35,35 +34,6 @@ from stt.translation_utils import (
 )
 
 srv: Any = None
-
-
-def _local_fallback_ready():
-    """Whether this machine could translate locally if the remote went away.
-
-    Answers the question the "fall back to local translation" setting quietly
-    assumes: is a local model actually on disk. Whisper-translate modes need no
-    separate model — the ASR pass produces the translation — and an LLM session
-    is ready when its GGUF is there. Checked on disk rather than by loading,
-    because this runs on a settings page, not on the caption path.
-    """
-    lt = srv.config.get("live_translation", {})
-    method = (lt.get("translation_method") or "nllb").strip().lower()
-    if method in ("whisper_translate", "whisper_forced_lang"):
-        return True
-    if method == "llm":
-        llm_cfg = lt.get("llm") or {}
-        if (llm_cfg.get("provider") or "endpoint").strip().lower() != "local":
-            return bool((llm_cfg.get("endpoint") or "").strip())
-        path = (llm_cfg.get("gguf_path") or "").strip() or _llm_local_model_path(
-            srv.MODELS_DIR, (llm_cfg.get("gguf_repo") or "").strip(),
-            (llm_cfg.get("gguf_file") or "").strip())
-        return bool(path and os.path.isfile(path))
-    model_id = _resolve_live_translation_model_id(lt)
-    if not model_id:
-        return False
-    # A CTranslate2 conversion counts: it is what actually runs, and the HF
-    # weights are often deleted afterwards to reclaim the space.
-    return model_presence(srv.MODELS_DIR, model_id.replace("/", "--")).downloaded
 
 
 def _resolve_live_translation_model_id(lt_cfg):
@@ -631,11 +601,9 @@ def is_live_translation_ready():
         # translate_remote's local_only=True — so this never causes chaining.)
         return True
     if live_cfg.get("translation_method") == "llm":
-        # The LLM is the engine here; the NMT model is only its fallback, and
-        # llm.fallback = "skip" means it is never loaded at all. Asking the NMT
-        # flag in that configuration would report "not ready" for the whole
-        # session, and every translated caption would be produced and then
-        # silently dropped instead of saved.
+        # The LLM is the engine here and the NMT model is never loaded. Asking the NMT
+        # flag would report "not ready" for the whole session, and every translated
+        # caption would be produced and then silently dropped instead of saved.
         llm_cfg = live_cfg.get("llm") or {}
         if (llm_cfg.get("provider") or "endpoint").strip().lower() == "local":
             return srv.is_local_llm_loaded()
@@ -687,8 +655,7 @@ def get_live_translation_model(use_gpu=True, model_id=None):
 
     with srv._live_translation_lock:
         # No model configured is a choice, not a failure: the operator selected
-        # "None" so this machine keeps no fallback weights resident — on a
-        # memory-bound box that is the room a larger LLM needs. Guarding here
+        # "None" so this machine keeps no translation model in memory. Guarding here
         # rather than at each caller covers all five of them at once, including
         # /api/translate/preload, which an offload client calls on every service
         # start and which would otherwise load the model the choice was avoiding.
@@ -697,12 +664,12 @@ def get_live_translation_model(use_gpu=True, model_id=None):
         # joined to MODELS_DIR is a real directory — so it tried to load the
         # models folder as a model and raised, once per caption.
         if not (model_id or "").strip():
-            if not srv._no_fallback_model_logged:
-                print("[LIVE-TRANSLATION] no fallback model configured — captions this "
-                      "engine declines will stay in the source language")
-                srv._no_fallback_model_logged = True
+            if not srv._no_translation_model_logged:
+                print("[LIVE-TRANSLATION] no translation model chosen — captions "
+                      "stay in the source language")
+                srv._no_translation_model_logged = True
             return None, None
-        srv._no_fallback_model_logged = False
+        srv._no_translation_model_logged = False
 
         # Don't load model if transcription is actively stopping (to prevent GPU memory leak)
         status = srv._ts_get("status", "")

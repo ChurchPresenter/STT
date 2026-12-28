@@ -79,7 +79,7 @@
                     // is named rather than shown as a dash.
                     const modelId = data.translation_model || '';
                     document.getElementById('current_model').textContent =
-                        modelId ? (modelId.split('/').pop() || modelId) : 'None (no fallback)';
+                        modelId ? (modelId.split('/').pop() || modelId) : 'None';
                     // Label the engine that is actually running. This read
                     // "anything that isn't NLLB is Whisper", so MADLAD sessions
                     // have been labelled "Whisper Model", and an LLM session
@@ -100,31 +100,13 @@
                     } else {
                         remoteOpenRow.style.display = 'none';
                     }
-                    // "Fall back to local translation" silently becomes "skip" when
-                    // no local model is on disk, and both look the same on screen.
-                    const lfw = document.getElementById('local_fallback_warning');
-                    if (lfw) {
-                        if (data.local_fallback_ready === false) {
-                            lfw.textContent = data.translation_model
-                                ? '⚠️ The local translation model is not downloaded, so this would show the ' +
-                                  'original text instead. Download it in the Model Manager, or choose ' +
-                                  '"Skip translation" so the behaviour matches the setting.'
-                                : 'ℹ️ No fallback model is selected, so this behaves the same as ' +
-                                  '"Skip translation" — captions stay in the source language while ' +
-                                  'Machine B is unreachable.';
-                            lfw.style.display = 'block';
-                        } else {
-                            lfw.style.display = 'none';
-                        }
-                    }
-
                     if (data.remote_active && data.remote_reachable === false) {
                         // Known unreachable — skip the proxied round-trips, which would just
                         // time out and misleadingly report "not paired".
                         lastRemoteModel = '';
                         const modelEl = document.getElementById('model_loaded');
                         modelEl.textContent = 'Remote (unreachable — ' +
-                            (data.remote_fallback === 'local' ? 'using local fallback' : 'skipping translation') + ')';
+                            'showing the original text)';
                         modelEl.style.color = 'var(--danger)';
                         document.getElementById('pair_status_text').innerHTML =
                             '<span style="color: var(--danger);">Paired, but unreachable</span>';
@@ -152,19 +134,9 @@
                     document.getElementById('transcription_status').textContent =
                         data.is_transcription_running ? 'Running' : 'Stopped';
 
-                    // Grey out local-only settings only when they can never apply
-                    // (remote active with fallback="skip"). When fallback="local", keep them
-                    // editable at all times so the fallback model can be configured ahead of
-                    // an outage, not just discovered missing after one starts.
-                    const localRelevant = !data.remote_active || data.remote_fallback === 'local';
-                    let tip = '';
-                    if (data.remote_active) {
-                        tip = data.remote_fallback === 'local'
-                            ? (data.remote_reachable === false
-                                ? 'Currently in use — remote is unreachable, falling back to local translation'
-                                : 'Standing by as fallback — used if remote becomes unreachable')
-                            : 'Not used when remote translation is active';
-                    }
+                    // Machine B does the translating, so this machine's own settings never apply.
+                    const localRelevant = !data.remote_active;
+                    const tip = data.remote_active ? 'Not used when remote translation is active' : '';
                     for (const id of ['local_translation_settings', 'local_model_settings']) {
                         const el = document.getElementById(id);
                         if (el) {
@@ -246,27 +218,6 @@
             }
         }
 
-        // On an LLM session this model does not translate — it covers captions the
-        // LLM declines. Left as "Translation Model" it read as the model doing the
-        // work, so a box captioning through a GGUF appeared to be running NLLB.
-        // Same wording as the Model Manager, so the two pages agree.
-        function setModelLabel(method) {
-            const label = document.getElementById('translation_model_label');
-            const hint = document.getElementById('model_hint');
-            if (!label) return;
-            if (method === 'llm') {
-                label.textContent = 'Fallback model (NLLB/MADLAD)';
-                if (hint) {
-                    hint.textContent = 'Runs only when the LLM times out or returns a caption that ' +
-                        'fails validation. Choose None to keep no fallback weights in memory — those ' +
-                        'captions then stay in the source language, and the memory is free for a larger LLM.';
-                    hint.style.color = 'var(--text-muted)';
-                }
-            } else {
-                label.textContent = 'Translation Model';
-            }
-        }
-
         function onTranslationMethodChange() {
             const method = document.getElementById('translation_method').value;
             // Show the engine's own language set (NLLB ~200, MADLAD ~400, LLM ~28).
@@ -281,18 +232,14 @@
             // The LLM keeps the offload section: this box may translate locally with
             // an LLM, or hand captions to a paired machine that does.
             llmSettingsGroup.style.display = method === 'llm' ? '' : 'none';
+            // The NLLB/MADLAD model never runs on an LLM session.
+            document.getElementById('local_model_settings').style.display = method === 'llm' ? 'none' : '';
 
             if (method === 'llm') {
                 nllbRemoteSection.style.display = '';
-                // Shown, not hidden. An LLM session still loads this model — it
-                // covers captions the LLM declines — and hiding it meant a box had
-                // a fallback model resident that could not be seen or changed from
-                // this page, including to switch it off.
                 nllbSettingsGroup.style.display = '';
                 whisperTransWarn.style.display = 'none';
                 whisperForcedWarn.style.display = 'none';
-                loadNLLBModels('nllb', document.getElementById('translation_model').value);
-                setModelLabel('llm');
                 onLlmProviderChange();
             } else if (method === 'nllb' || method === 'madlad') {
                 nllbRemoteSection.style.display = '';
@@ -302,7 +249,6 @@
                 // Repopulate the model dropdown for the selected engine, keeping
                 // the current selection if it exists in the new engine's list.
                 loadNLLBModels(method, document.getElementById('translation_model').value);
-                setModelLabel(method);
                 // MADLAD can loop: reflect its anti-repetition defaults in the
                 // sliders when they're left neutral (matches what the backend
                 // applies). Programmatic value set → no spurious "unsaved" flag.

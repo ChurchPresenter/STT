@@ -181,15 +181,7 @@ def start_transcription():
             import threading
             threading.Thread(target=_notify_remote_preload, daemon=True).start()
         elif trans_cfg.get("enabled") and trans_cfg.get("translation_method", "nllb") == "llm":
-            # Warm the LLM, and deliberately NOT the NMT model behind it.
-            #
-            # Preloading the fallback costs ~3.5 GB of VRAM for a model we hope never to
-            # use, and measured on a 10 GB card that starves the thing we do use: with
-            # Whisper (4202 MiB) and the NMT model (3558 MiB) resident, 1976 MiB was
-            # left, the LLM server could not fit a 5 GB model, and every caption timed
-            # out into the fallback — the LLM never ran at all. The NMT model still
-            # loads lazily the first time the LLM declines, so the fallback survives;
-            # it just stops pre-paying for itself.
+            # The LLM is the only translation model this session uses.
             import threading
             threading.Thread(target=srv._warm_local_llm, daemon=True).start()
         elif trans_cfg.get("enabled") and trans_cfg.get("translation_method", "nllb") not in (

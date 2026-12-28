@@ -257,15 +257,13 @@ class TestLlmParametersReported:
 
     def test_the_rejection_behaviour_is_reported(self):
         cfg = dict(LLM_LOCAL, llm=dict(LLM_LOCAL["llm"],
-                                       retry_on_reject=False, fallback="skip"))
+                                       retry_on_reject=False))
         status = call_status(cfg, local_llm=object())
         assert status["llm_retry_on_reject"] is False
-        assert status["llm_fallback"] == "skip"
 
     def test_the_rejection_defaults_are_reported_when_unset(self):
         status = call_status(LLM_LOCAL, local_llm=object())
         assert status["llm_retry_on_reject"] is True
-        assert status["llm_fallback"] == "nmt"
 
     def test_the_prompt_is_the_one_actually_sent(self):
         # Effective, not configured: the configured value is usually blank, and the
@@ -288,7 +286,7 @@ class TestLlmParametersReported:
         assert call_status(cfg, local_llm=object())["llm_n_ctx"] == 1024
 
     @pytest.mark.parametrize("field", ["llm_max_tokens", "llm_n_ctx", "llm_retry_on_reject",
-                                       "llm_fallback", "llm_context_window", "llm_system_prompt"])
+                                       "llm_context_window", "llm_system_prompt"])
     def test_an_nmt_session_claims_none_of_them(self, field):
         assert call_status(NMT)[field] is None
 

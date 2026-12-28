@@ -10,6 +10,7 @@ is what these pin down.
 """
 
 import threading
+from types import SimpleNamespace
 
 from server_source import server_source
 import pytest
@@ -270,48 +271,46 @@ def test_the_functions_under_test_still_exist(name):
     extract_definitions("speech_to_text.py", [name], extra_globals={})
 
 
-class TestLlmFallbackSelector:
-    """llm.fallback decides whether the NMT weights are ever loaded at all.
+class TestNoModelStandsInForTheChosenOne:
+    """A caption the chosen engine cannot translate stays in its own language."""
 
-    On a 16 GB translation box those weights are several GB held to serve about one
-    caption in a hundred, and they are the room a larger LLM needs.
-    """
+    def ns(self, live_translation, **extra):
+        def no_other_model(*args, **kwargs):
+            raise AssertionError("another translation model was loaded")
 
-    def ns(self, cfg):
-        # Wired to the real stt.llm_translate resolver, not a stand-in: the point of
-        # the wrapper is that the caption path and the settings route resolve the
-        # value identically, and a stub here would let the two drift apart unseen.
-        from stt import llm_translate as L
-        return extract_definitions("speech_to_text.py", ["_llm_fallback_is_skip"],
-                                   {"config": cfg,
-                                    "_llm_resolve_fallback": L.resolve_fallback,
-                                    "_LLM_FALLBACK_SKIP": L.FALLBACK_SKIP})
+        engines = []
+        ns = extract_definitions("speech_to_text.py", ["translate_live_text"], {
+            "config": {"live_translation": live_translation}, "_mt_provenance": SimpleNamespace(),
+            "MT_ENGINE_NONE": "none", "MT_ENGINE_LLM": "llm", "MT_ENGINE_REMOTE": "remote", "MT_ENGINE_NMT": "nmt",
+            "_record_mt_engine": lambda engine, **kw: engines.append(engine),
+            "get_live_translation_model": no_other_model, "translate_text": no_other_model,
+            "_translation_debug_enabled": lambda: False, "_PEER_DOWN": "down", **extra})
+        return ns["translate_live_text"], engines
 
-    def test_default_keeps_the_nmt_fallback(self):
-        # Absent config must not silently stop translating a declined caption.
-        assert self.ns({})["_llm_fallback_is_skip"]() is False
-        assert self.ns({"live_translation": {}})["_llm_fallback_is_skip"]() is False
-        assert self.ns({"live_translation": {"llm": {}}})["_llm_fallback_is_skip"]() is False
+    # Settings saved by an older version still carry the old choice.
+    @pytest.mark.parametrize("old", [{}, {"fallback": "nmt"}, {"fallback": "skip"}])
+    def test_a_caption_the_llm_declines(self, old):
+        translate, engines = self.ns({"translation_method": "llm", "translation_model": "google/madlad400-3b-mt",
+                                      "llm": old}, _translate_via_llm=lambda *a, **k: None)
+        assert translate("Мир вам", "ru", "en") == "Мир вам"
+        assert engines == ["none"]
 
-    def test_skip_is_recognised(self):
-        cfg = {"live_translation": {"llm": {"fallback": "skip"}}}
-        assert self.ns(cfg)["_llm_fallback_is_skip"]() is True
-
-    def test_case_and_padding_do_not_matter(self):
-        cfg = {"live_translation": {"llm": {"fallback": "  SKIP "}}}
-        assert self.ns(cfg)["_llm_fallback_is_skip"]() is True
-
-    def test_an_explicit_nmt_or_an_unknown_word_keeps_the_fallback(self):
-        for value in ("nmt", "local", "", None, "yes"):
-            cfg = {"live_translation": {"llm": {"fallback": value}}}
-            assert self.ns(cfg)["_llm_fallback_is_skip"]() is False, value
+    @pytest.mark.parametrize("old", [{}, {"fallback": "local"}, {"fallback": "skip"}])
+    def test_a_paired_machine_that_cannot_be_reached(self, old):
+        translate, engines = self.ns(
+            {"translation_method": "madlad", "translation_model": "google/madlad400-3b-mt",
+             "remote": {"enabled": True, "endpoint": "http://h", **old}},
+            _get_remote_endpoint=lambda: "http://h", _check_remote_reachable=lambda ep: False,
+            _RemoteEndpointError=ValueError, _RemoteTranslateError=OSError)
+        assert translate("Мир вам", "ru", "en") == "Мир вам"
+        assert engines == ["none"]
 
 
 class TestTranslationReadyWithLlm:
     """The persistence gate must follow the engine actually producing captions.
 
-    is_live_translation_ready() reports the NMT model's load state. With
-    llm.fallback = "skip" that model never loads, so asking it would report "not
+    is_live_translation_ready() reports the NMT model's load state. On an LLM
+    session that model never loads, so asking it would report "not
     ready" for a whole service and every translated caption would be produced and
     then dropped instead of saved.
     """
@@ -356,90 +355,7 @@ class TestTranslationReadyWithLlm:
         assert self.ns(cfg, nmt_loaded=False)["is_live_translation_ready"]() is False
 
 
-class TestLocalFallbackReady:
-    """Whether "fall back to local translation" can actually be honoured.
-
-    The setting quietly becomes "skip translation" when no local model is on
-    disk, and both produce the same thing on screen: untranslated captions. The
-    operator picks one behaviour and silently gets the other, during a service.
-    This is what lets the page say so beforehand.
-    """
-
-    def ns(self, cfg, models_dir, gguf_path=""):
-        return extract_definitions(
-            "speech_to_text.py", ["_local_fallback_ready"],
-            {"config": cfg, "MODELS_DIR": str(models_dir),
-             "dir_has_weights": dir_has_weights,
-             "model_presence": model_presence,
-             "_resolve_live_translation_model_id": lambda lt: lt.get("translation_model", ""),
-             "_llm_local_model_path": lambda d, repo, f: gguf_path})
-
-    def nmt(self, tmp_path, model_id, downloaded):
-        if downloaded:
-            d = tmp_path / model_id.replace("/", "--")
-            d.mkdir(parents=True)
-            (d / "model.safetensors").write_text("x")
-        return {"live_translation": {"translation_method": "nllb", "translation_model": model_id}}
-
-    def test_a_downloaded_nmt_model_is_ready(self, tmp_path):
-        cfg = self.nmt(tmp_path, "facebook/nllb-200-distilled-600M", True)
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is True
-
-    def test_a_missing_nmt_model_is_not_ready(self, tmp_path):
-        cfg = self.nmt(tmp_path, "facebook/nllb-200-distilled-600M", False)
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is False
-
-    def test_a_directory_without_weights_is_not_ready(self, tmp_path):
-        # A part-finished or cancelled download leaves the directory behind.
-        (tmp_path / "facebook--nllb-200-distilled-600M").mkdir(parents=True)
-        cfg = self.nmt(tmp_path, "facebook/nllb-200-distilled-600M", False)
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is False
-
-    def test_a_ctranslate2_conversion_is_ready(self, tmp_path):
-        # Converting for CT2 and then reclaiming the HF weights leaves the
-        # tokenizer behind and the weights in a sibling directory. That machine
-        # translates fine, and used to be reported as having no model at all.
-        hf = tmp_path / "facebook--nllb-200-distilled-600M"
-        hf.mkdir(parents=True)
-        (hf / "config.json").write_text("{}")
-        ct2 = tmp_path / "facebook--nllb-200-distilled-600M-ct2-int8"
-        ct2.mkdir(parents=True)
-        (ct2 / "model.bin").write_text("x")
-
-        cfg = self.nmt(tmp_path, "facebook/nllb-200-distilled-600M", False)
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is True
-
-    def test_no_model_configured_is_not_ready(self, tmp_path):
-        cfg = {"live_translation": {"translation_method": "nllb", "translation_model": ""}}
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is False
-
-    @pytest.mark.parametrize("method", ["whisper_translate", "whisper_forced_lang"])
-    def test_whisper_translate_needs_no_separate_model(self, tmp_path, method):
-        # The ASR pass produces the translation; there is nothing else to download.
-        cfg = {"live_translation": {"translation_method": method}}
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is True
-
-    def test_a_local_llm_is_ready_when_its_gguf_exists(self, tmp_path):
-        gguf = tmp_path / "m.gguf"
-        gguf.write_text("x")
-        cfg = {"live_translation": {"translation_method": "llm",
-                                    "llm": {"provider": "local", "gguf_repo": "r", "gguf_file": "m.gguf"}}}
-        assert self.ns(cfg, tmp_path, gguf_path=str(gguf))["_local_fallback_ready"]() is True
-
-    def test_a_local_llm_without_its_gguf_is_not_ready(self, tmp_path):
-        cfg = {"live_translation": {"translation_method": "llm",
-                                    "llm": {"provider": "local", "gguf_repo": "r", "gguf_file": "m.gguf"}}}
-        assert self.ns(cfg, tmp_path, gguf_path=str(tmp_path / "absent.gguf"))["_local_fallback_ready"]() is False
-
-    def test_an_endpoint_llm_is_ready_once_configured(self, tmp_path):
-        cfg = {"live_translation": {"translation_method": "llm",
-                                    "llm": {"provider": "endpoint", "endpoint": "http://h"}}}
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is True
-        cfg["live_translation"]["llm"]["endpoint"] = ""
-        assert self.ns(cfg, tmp_path)["_local_fallback_ready"]() is False
-
-
-class TestNoFallbackModelConfigured:
+class TestNoTranslationModelChosen:
     """Selecting "None" must be a clean no-op, not an error per caption.
 
     An empty id used to reach load_translation_model(), where "" joined to
@@ -467,7 +383,7 @@ class TestNoFallbackModelConfigured:
              "_live_translation_model_wanted": False,
              "_live_translation_is_ct2": False,
              "_live_translation_device": None,
-             "_no_fallback_model_logged": False,
+             "_no_translation_model_logged": False,
              "_ts_get": lambda k, d=None: d,
              "load_translation_model": loader,
              "_warmup_translation_model": lambda *a, **k: None,

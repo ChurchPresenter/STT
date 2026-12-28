@@ -93,14 +93,11 @@
                 const select = document.getElementById('config_translation_model');
                 select.innerHTML = '';
 
-                // "None" is a real choice, not the absence of one. On an LLM box
-                // this model is only a fallback for captions the LLM declines,
-                // and it is several GB resident — which on a memory-bound machine
-                // is the room a larger LLM needs. Listed first so it is reachable
-                // even when models are downloaded.
+                // "None" is a real choice, not the absence of one: it keeps no translation
+                // model in memory. Listed first so it is reachable even when models are downloaded.
                 const none = document.createElement('option');
                 none.value = '';
-                none.textContent = 'None — no fallback model';
+                none.textContent = 'None — captions stay untranslated';
                 select.appendChild(none);
 
                 if (data.success && data.models) {
@@ -150,7 +147,7 @@
                 const settings = await settingsResp.json();
 
                 if (settings.success) {
-                    // '' is a deliberate "no fallback model", so only an ABSENT key falls back to
+                    // '' is a deliberate "None", so only an ABSENT key takes
                     // the default — ||-defaulting here wrote the model straight back on the next save.
                     const model = settings.settings.translation_model === undefined
                         ? 'facebook/nllb-200-distilled-600M' : settings.settings.translation_model;
@@ -165,9 +162,7 @@
                     document.getElementById('config_llm_provider').value = llmCfg.provider || 'endpoint';
                     document.getElementById('config_llm_endpoint_text').textContent = llmCfg.endpoint || 'not set';
                     document.getElementById('config_llm_endpoint_model').textContent = llmCfg.model || 'not set';
-                    // Unrecognised (or absent) resolves to 'nmt', matching resolve_fallback()
-                    // server-side; retry defaults to on, so only an explicit false unticks it.
-                    document.getElementById('config_llm_fallback').value = llmCfg.fallback === 'skip' ? 'skip' : 'nmt';
+                    // Retry defaults to on, so only an explicit false unticks it.
                     document.getElementById('config_llm_retry_on_reject').checked = llmCfg.retry_on_reject !== false;
                     onConfigLlmProviderChange();
                     loadConfigGgufModels(llmCfg.gguf_repo || '', llmCfg.gguf_file || '');
@@ -207,53 +202,28 @@
         function onConfigTranslationMethodChange() {
             const method = document.getElementById('config_translation_method').value;
             const isNmt = method === 'nllb' || method === 'madlad';
-            // An LLM session still loads an NMT model: _translate_via_llm() returns
-            // None on a timeout or a caption that fails validation, and the NLLB or
-            // MADLAD model translates it instead. So these controls are live on an
-            // LLM session — they choose the model that covers for it. They were
-            // disabled here, which contradicted the very notice below telling the
-            // operator that they configure the fallback.
-            //
-            // Whisper is the genuinely inert case: it reuses the transcription
-            // model and loads no translation model at all.
-            const loadsNmt = isNmt || method === 'llm';
             ['config_translation_model', 'config_translation_use_gpu',
              'config_use_fp16', 'config_use_ctranslate2'].forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
-                el.disabled = !loadsNmt;
-                el.closest('.form-group').style.opacity = loadsNmt ? '' : '0.55';
+                el.disabled = !isNmt;
+                el.closest('.form-group').style.opacity = isNmt ? '' : '0.55';
             });
-            if (loadsNmt) syncCt2Fp16('config_use_ctranslate2', 'config_use_fp16');
+            if (isNmt) syncCt2Fp16('config_use_ctranslate2', 'config_use_fp16');
 
-            // Name the control for what it is on this engine. Left as
-            // "Translation Model" on an LLM session, it read as the model doing
-            // the translating, so a box captioning through a GGUF appeared to be
-            // running MADLAD.
-            const label = document.getElementById('config_translation_model_label');
-            const hint = document.getElementById('config_translation_model_hint');
-            if (method === 'llm') {
-                label.textContent = 'Fallback model (NLLB/MADLAD)';
-                hint.textContent = 'Runs only when the LLM times out or returns a caption that fails validation.';
-            } else {
-                label.textContent = 'Translation Model';
-                hint.textContent = isNmt
-                    ? 'Select from downloaded NLLB & MADLAD models'
-                    : 'Not used — Whisper reuses the transcription model.';
-            }
+            document.getElementById('config_translation_model_hint').textContent =
+                isNmt ? 'Select from downloaded NLLB & MADLAD models'
+                    : method === 'llm' ? 'Not used — the LLM above does the translating.'
+                        : 'Not used — Whisper reuses the transcription model.';
 
-            // The LLM's own model selection, shown only on an LLM session — as is
-            // the pair of controls saying when the fallback model is used at all.
+            // The LLM's own model selection and retry, shown only on an LLM session.
             document.getElementById('config_llm_group').style.display =
                 method === 'llm' ? '' : 'none';
-            document.getElementById('config_llm_fallback_group').style.display =
+            document.getElementById('config_llm_retry_group').style.display =
                 method === 'llm' ? '' : 'none';
 
-            // Nothing left to say for an LLM session: the model is chosen right
-            // below, its hint points at the GGUF downloads, the fallback control
-            // is labelled as the fallback, and the note names what is still on
-            // the Translation Settings page. Whisper still needs explaining —
-            // it is the one engine that loads no translation model at all.
+            // An LLM session is explained by its own controls; Whisper loads no translation
+            // model at all, so it needs saying.
             const notice = document.getElementById('config_translation_not_nmt');
             const text = document.getElementById('config_translation_not_nmt_text');
             if (isNmt || method === 'llm') {
@@ -284,14 +254,13 @@
             // the next save from this panel.
             payload.translation_model = model || '';
             if (method === 'llm') {
-                // The model selection plus the fallback behaviour shown alongside it.
+                // The model selection plus the retry shown alongside it.
                 // The server merges the llm block, so the prompt, token budget,
                 // timeouts and API key set on the Translation Settings page survive
                 // a save from here.
                 const provider = document.getElementById('config_llm_provider').value;
                 payload.llm = {
                     provider,
-                    fallback: document.getElementById('config_llm_fallback').value,
                     retry_on_reject: document.getElementById('config_llm_retry_on_reject').checked
                 };
                 if (provider === 'local') {

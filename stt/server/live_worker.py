@@ -237,13 +237,6 @@ def run_live_session(worker):
 
             # Pull raw recorded audio from the queue.
             if not run.data_queue.empty():
-                # Whisper counts repeated passes, so after taking over from a streaming model,
-                # whose audio comes in smaller pieces, it still gets a second of it each time.
-                if (worker.engine is None and run._eof_stop_deadline is None
-                        and run.data_queue.qsize() * getattr(worker.source, "chunk_duration", 1.0) < 1.0):
-                    sleep(0.05)
-                    continue
-
                 collect_live_audio(worker, run)
                 keep_engine_running(worker, run)
 

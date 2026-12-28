@@ -156,11 +156,11 @@ def translate_live_text(text, source_lang, target_lang, return_extras=False, num
                     print(f"[TRANS-DBG] remote result=unreachable ep={_remote_ep} text='{text[:40]}'", flush=True)
                 remote_failed = True
 
-        # Remote path failed — apply configured fallback ("skip" preserves the
-        # untranslated text as-is; anything else falls through to local translation below)
-        if remote_failed and remote_cfg.get("fallback", "skip") == "skip":
+        # The paired machine is the chosen translator. When it fails, the caption stays in
+        # its own language; no model on this machine stands in for it.
+        if remote_failed:
             if _dbg:
-                print(f"[TRANS-DBG] remote result=fallback-skip (returning source) text='{text[:40]}'", flush=True)
+                print(f"[TRANS-DBG] remote result=failed (returning source) text='{text[:40]}'", flush=True)
             _record_mt_engine(MT_ENGINE_NONE)
             if return_extras:
                 return {"text": text, "confidence": None, "alternatives": []}
@@ -172,10 +172,8 @@ def translate_live_text(text, source_lang, target_lang, return_extras=False, num
             return {"text": "", "confidence": None, "alternatives": []}
         return ""
 
-    # LLM path. Declining falls through to the NMT model below, so the fallback needs
-    # no plumbing of its own — which also means translation_model must stay pointed at
-    # a real NMT model even when translation_method is "llm", unless the operator has
-    # set llm.fallback to "skip".
+    # LLM path. A caption it declines stays in its own language: the chosen engine is the
+    # only one that runs, and no other model's weights are ever loaded for it.
     if srv.config.get("live_translation", {}).get("translation_method") == "llm":
         _llm_text = srv._translate_via_llm(text, source_lang, target_lang)
         if _llm_text is not None:
@@ -183,28 +181,19 @@ def translate_live_text(text, source_lang, target_lang, return_extras=False, num
             if return_extras:
                 return {"text": _llm_text, "confidence": None, "alternatives": []}
             return _llm_text
-        if srv._llm_fallback_is_skip():
-            # No NMT model is ever loaded in this mode, which is the point: on a
-            # memory-bound box the NMT weights are several GB held to serve about
-            # one caption in a hundred, and that is the room a larger LLM needs.
-            # The cost is that those captions show the source text untranslated.
-            print(f"[LLM-TRANSLATE] declined; showing the source (llm.fallback=skip) for: '{text[:48]}'")
-            _record_mt_engine(MT_ENGINE_NONE)
-            if return_extras:
-                return {"text": text, "confidence": None, "alternatives": []}
-            return text
-        print(f"[LLM-TRANSLATE] declined; using the NMT model for: '{text[:48]}'")
+        print(f"[LLM-TRANSLATE] declined; showing the source for: '{text[:48]}'")
+        _record_mt_engine(MT_ENGINE_NONE)
+        if return_extras:
+            return {"text": text, "confidence": None, "alternatives": []}
+        return text
 
     try:
         trans_use_gpu = srv.config.get("live_translation", {}).get("use_gpu", True)
         trans_model_id = srv._resolve_live_translation_model_id(srv.config.get("live_translation", {}))
         model, tokenizer = srv.get_live_translation_model(trans_use_gpu, model_id=trans_model_id)
         if model is None:
-            # The operator chose an option that cannot be honoured. Silence here
-            # turns "fall back to local translation" into "skip translation"
-            # without anyone being told, so the choice they made is not the
-            # behaviour they get — and untranslated captions look identical
-            # either way. Say which model was wanted; that is the fix.
+            # Untranslated captions look the same whatever the cause, so say which model
+            # was wanted; that is the fix.
             print(f"[LIVE-TRANSLATION] no local model available ({trans_model_id or 'unset'}) — "
                   f"caption left in the source language")
             _record_mt_engine(MT_ENGINE_NONE)
@@ -353,13 +342,11 @@ def emit_translated_entries():
             max_translations_per_cycle = 3  # Limit new translations per cycle so cached segments emit fast
 
             # Offloaded calls run beside this loop (stt.offload_jobs) so one slow call
-            # holds up only its own caption. Only with fallback "skip": with "local" a
-            # failed call falls through to this machine's own model, and those models
-            # are only safe on one thread. Local translation stays inline as before.
+            # holds up only its own caption. Local translation stays
+            # inline: those models are only safe on one thread.
             _rc_cycle = trans_config.get("remote", {}) or {}
             _offload_concurrent = bool(
                 _rc_cycle.get("enabled") and _rc_cycle.get("endpoint")
-                and _rc_cycle.get("fallback", "skip") == "skip"
                 and not _whisper_translation_active and not srv.DEMO)
             _cycle_session = srv._ts_get("session_id")
             srv._offload_jobs.drop_other_sessions(_cycle_session)
@@ -388,7 +375,7 @@ def emit_translated_entries():
                     if not srv._live_translate_attempts.should_attempt(_e[0], _now_cycle):
                         # Tried recently and nothing translated it. Retrying every 0.5s
                         # cycle would spend a 15s timeout per cycle per caption on a slow
-                        # peer, which would stall the pump far worse than the fallback it
+                        # peer, which would stall the pump far worse than the gap it
                         # is repairing. It stays out of the backlog count for the same
                         # reason: it is not waiting on the model, it is waiting on a clock.
                         continue
@@ -611,7 +598,7 @@ def emit_translated_entries():
                     #   the model is still loading — an echo, not an attempt. Show nothing,
                     #   store nothing; the row stays NULL and is picked up once it is up.
                     #
-                    #   nothing translated it (remote timed out with fallback "skip", or the
+                    #   nothing translated it (the remote timed out, or the
                     #   LLM declined) — show the source, because the operator needs to see
                     #   the caption, but never store it. Storing it is what made 30 of 448
                     #   captions in one service permanently Russian in an English SRT: the
@@ -949,7 +936,7 @@ def _run_translation_backfill(entries, source_lang, target_lang, dbg=False):
             return
 
         _mt_engine, _mt_model = last_mt_provenance()
-        # With remote fallback "skip", translate_live_text hands back the source
+        # When nothing translated it, translate_live_text hands back the source
         # text unchanged. The live loop can afford to show that — the row is
         # retried next cycle — but persisting it here would permanently mark the
         # caption translated with its own source. Leave it NULL and retry.

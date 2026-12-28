@@ -216,11 +216,10 @@ class TestTranslation:
     def test_remote_offload_split_is_recorded(self):
         config = {"live_translation": {"remote": {
             "enabled": True, "endpoint": "http://192.168.2.52:8080",
-            "model": "", "fallback": "skip"}}}
+            "model": ""}}}
         meta = build(config)
         assert meta["mt.remote.enabled"] == "true"
         assert meta["mt.remote.endpoint"] == "http://192.168.2.52:8080"
-        assert meta["mt.remote.fallback"] == "skip"
 
     def test_remote_block_omitted_when_absent(self):
         meta = build({"live_translation": {"enabled": True}})
@@ -434,14 +433,12 @@ class TestLlmSettings:
         # caption the LLM produced on a second attempt from one it got right first
         # time, nor an untranslated row that means "declined, and no NMT model here"
         # from one that means "translation was still warming up".
-        meta = build(self.llm(model="m", retry_on_reject=False, fallback="skip"))
+        meta = build(self.llm(model="m", retry_on_reject=False))
         assert meta["mt.llm.retry_on_reject"] == "false"
-        assert meta["mt.llm.fallback"] == "skip"
 
     def test_the_rejection_defaults_are_recorded_when_set(self):
-        meta = build(self.llm(model="m", retry_on_reject=True, fallback="nmt"))
+        meta = build(self.llm(model="m", retry_on_reject=True))
         assert meta["mt.llm.retry_on_reject"] == "true"
-        assert meta["mt.llm.fallback"] == "nmt"
 
     def test_api_key_is_never_recorded(self):
         """Session databases are delivered to a NAS; a bearer token must not ride along."""

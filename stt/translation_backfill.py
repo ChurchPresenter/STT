@@ -12,7 +12,7 @@ The database query and the translation call stay with the caller; everything her
 is pure so the give-up behaviour can be tested without a model or a network.
 
 Retries are bounded on purpose. An orphan whose translation keeps coming back
-empty — an unreachable remote with ``fallback: skip``, a caption the model always
+empty — an unreachable remote, a caption the model always
 declines — would otherwise be re-attempted every cycle for the rest of the
 service, spending the idle slot forever and never succeeding.
 

@@ -232,7 +232,6 @@
                 system_prompt: document.getElementById('llm_system_prompt').value,
                 max_tokens: parseInt(document.getElementById('llm_max_tokens').value, 10),
                 timeout_ms: parseInt(document.getElementById('llm_timeout_ms').value, 10),
-                fallback: document.getElementById('llm_fallback').value,
                 retry_on_reject: document.getElementById('llm_retry_on_reject').checked
             };
         }
@@ -247,9 +246,6 @@
             document.getElementById('llm_api_key').value = llm.api_key || '';
             document.getElementById('llm_n_gpu_layers').value = (llm.n_gpu_layers === undefined || llm.n_gpu_layers === '') ? 'auto' : llm.n_gpu_layers;
             document.getElementById('llm_system_prompt').value = llm.system_prompt || '';
-            // Unrecognised (or absent) resolves to 'nmt', matching resolve_fallback()
-            // server-side — the reading under which a declined caption still translates.
-            document.getElementById('llm_fallback').value = llm.fallback === 'skip' ? 'skip' : 'nmt';
             // Absent means on: the default is true, so only an explicit false unticks it.
             document.getElementById('llm_retry_on_reject').checked = llm.retry_on_reject !== false;
             const setRange = (id, labelId, value, fallback) => {
