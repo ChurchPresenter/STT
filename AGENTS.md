@@ -98,6 +98,7 @@ The server is mostly a monolith — most changes land in `speech_to_text.py`.
 | `stt/model_catalog.py` | The shipped faster-whisper catalogue as a floor under the on-disk cache |
 | `stt/model_files.py` | Download manifests, file verification, per-family "is this model loadable" |
 | `stt/start_watch.py` | Judges a start that is dead or wedged, so STARTING always resolves |
+| `stt/access_routes.py` | Login, tunnel and remote-support routes. `check_ip_whitelist` itself stays in the monolith |
 | `stt/file_manager_routes.py` | The File Manager and network-share routes, registered with `register(app, Host(...))` |
 | `stt/session_edit.py` | What may be changed in a recorded session's rows, and what it costs |
 | `stt/demo_*.py` | The shippable demo: playback engine, fake backends, egress guards, redaction, synthetic service generator, control window |

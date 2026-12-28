@@ -9,7 +9,7 @@ from stt.config_secrets import MASK, drop_unchanged, is_secret, is_shipped_passw
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "\n".join((ROOT / name).read_text(encoding="utf-8")
-                   for name in ("speech_to_text.py", "stt/file_manager_routes.py"))
+                   for name in ("speech_to_text.py", "stt/access_routes.py", "stt/file_manager_routes.py"))
 
 
 def body_of(route, method):
