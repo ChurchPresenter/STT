@@ -106,6 +106,7 @@
             document.getElementById('min_words').value = config.audio?.min_words || 0;
             document.getElementById('minWordsValue').textContent = config.audio?.min_words || 0;
             document.getElementById('live_language').value = config.audio?.language || 'auto';
+            updateLiveEngineUI();
             document.getElementById('vad_enabled').checked = config.vad?.enabled !== false;
             document.getElementById('vad_threshold').value = config.vad?.threshold || 0.5;
             document.getElementById('vadValue').textContent = config.vad?.threshold || 0.5;

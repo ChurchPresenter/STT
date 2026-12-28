@@ -14,7 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
-from typing import Any, Callable, List, Sequence
+from typing import Any, Callable, List, Sequence, Tuple
 
 from stt import owner_exec
 from stt.model_files import DirStatus, file_sha256, verify_file
@@ -137,6 +137,22 @@ def remove(models_dir: str, engine: SpeechEngine) -> int:
     if os.path.isdir(folder):
         shutil.rmtree(folder)
     return freed
+
+
+def probe_gpu(python: str = sys.executable, run: Callable[..., Any] = subprocess.run) -> Tuple[bool, int]:
+    """Whether the server's own PyTorch can use the graphics card, and its memory in MB.
+
+    Asked in a process of its own: only computing something on the card proves that it works,
+    and a server that did so would keep hundreds of MB of the card for as long as it runs.
+    """
+    code = ("import torch\nassert torch.cuda.is_available()\nassert (torch.ones(8, device='cuda') * 2).sum().item() == 16\n"
+            "print(torch.cuda.get_device_properties(0).total_memory // 2**20)")
+    try:
+        done = run([python, "-c", code], capture_output=True, text=True, timeout=120, check=False,
+                   creationflags=_CREATE_NO_WINDOW)
+        return (True, int(done.stdout.split()[-1])) if done.returncode == 0 else (False, 0)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return False, 0
 
 
 def sidecar_command(models_dir: str, engine: SpeechEngine, language: str, script: str,

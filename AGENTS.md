@@ -113,6 +113,7 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 | `stt/server/` | The server's working parts by subject: routes, translation, TTS, live captions, session databases |
 | `stt/audio_capture.py` | Microphone capture layer |
 | `stt/speech_engines.py`, `stt/engine_install.py` | The streaming speech models offered besides Whisper: pinned files, languages, disk space, install and removal |
+| `stt/engine_routes.py` | The Model Manager's routes for them: list, download, choose, remove |
 | `stt/streaming_engine.py`, `stt/speech_sidecar.py`, `stt/streaming_asr.py` | Running one of them: its process, the program inside that process, and words into captions |
 | `stt/watchdog.py`, `stt/watchdog_parts/` | Separate process manager: crash recovery, auto-update, headless mode (`--headless`) |
 | `stt/file_mover.py` | SMB/NAS remote file delivery |

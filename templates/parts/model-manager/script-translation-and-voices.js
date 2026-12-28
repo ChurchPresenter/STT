@@ -38,6 +38,10 @@
                 refreshGgufRuntimeNotice();
             }
 
+            if (tabName === 'streaming') {
+                loadEngines();
+            }
+
             // Load Piper TTS models when switching to the TTS tab
             if (tabName === 'tts') {
                 loadTTSModels();

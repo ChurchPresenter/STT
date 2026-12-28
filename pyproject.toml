@@ -39,6 +39,7 @@ module = [
     "stt.speech_gate",
     "stt.speech_engines",
     "stt.engine_install",
+    "stt.engine_routes",
     "stt.speech_sidecar",
     "stt.streaming_asr",
     "stt.streaming_engine",
