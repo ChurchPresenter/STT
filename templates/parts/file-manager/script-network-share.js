@@ -115,6 +115,11 @@
             }
         }
 
+        const shareGuard = unsavedGuard.track(
+            ['destPath', 'sourcePatterns', 'smbUsername', 'smbPassword', 'smbDomain',
+             'moveOnTranscriptionStop', 'deleteSource', 'preserveStructure'],
+            () => saveFileMoverConfig());
+
         async function saveFileMoverConfig() {
             try {
                 // Get patterns from textarea and split by lines
@@ -144,6 +149,7 @@
 
                 if (data.success) {
                     showFileMoverMessage('Configuration saved successfully', 'success');
+                    shareGuard.clean();
                     loadFileMoverConfig(); // Reload to update pending moves display
                 } else {
                     showFileMoverMessage(data.error || 'Failed to save configuration', 'error');

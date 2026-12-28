@@ -517,6 +517,8 @@
             }
         }
 
+        unsavedGuard.add({ dirty: () => collectSessionEdits().length > 0, save: () => saveSessionEdits() });
+
         function closeSessionEditor() {
             if (collectSessionEdits().length &&
                 !confirm('Discard your unsaved changes?')) return;

@@ -148,7 +148,7 @@
         }
 
         async function saveSettings(event) {
-            event.preventDefault();
+            if (event) event.preventDefault();
 
             // Parse IP whitelist from textarea (one per line)
             const ipWhitelistText = document.getElementById('ip_whitelist').value;
@@ -236,6 +236,13 @@
             unsavedChanges = false;
             document.getElementById('unsaved-bar').classList.remove('is-visible');
         }
+        unsavedGuard.add({
+            dirty: () => unsavedChanges,
+            save: async () => {
+                if (document.getElementById('serverForm').reportValidity()) await saveSettings();
+            },
+            note: 'Changes here take effect after STT is restarted.',
+        });
 
         (function() {
             const panel = document.querySelector('.settings-panel');
@@ -302,6 +309,7 @@
                     }
                     message += '\n\n⚠️ The page will reload to apply changes.';
                     showAlert(message, 'success');
+                    markClean();  // what was typed is reset as well
                     // Reload page after delay
                     setTimeout(() => location.reload(), 3000);
                 } else {

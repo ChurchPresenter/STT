@@ -213,6 +213,7 @@
 
                 if (data.success) {
                     currentSessionId = data.session_id;
+                    uploadGuard.clean();
                     showProgressSection();
                 } else {
                     showError(data.error);

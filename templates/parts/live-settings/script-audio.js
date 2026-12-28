@@ -417,6 +417,7 @@
             if (sections.includes('dictionary')) await saveDictionary(true);
             if (!dirtySections.size) showAlert('Settings saved!', 'success');
         }
+        unsavedGuard.add({ dirty: () => dirtySections.size > 0, save: saveDirtySections });
 
         (function() {
             const panel = document.querySelector('.settings-panel');

@@ -19,6 +19,7 @@
         }
 
         function markDirty(event) {
+            if (event && event.target && event.target.closest('[data-not-saved]')) return;  // a search box, not a setting
             dirtySections.add(sectionOf(event && event.target));
             refreshUnsavedBar();
         }
@@ -47,6 +48,7 @@
             // One message for one press, however many endpoints were involved.
             if (!dirtySections.size) showAlert('Settings saved!', 'success');
         }
+        unsavedGuard.add({ dirty: () => dirtySections.size > 0, save: saveDirtySections });
 
         // Socket.IO connection for real-time preview
         const socket = io.connect(window.location.origin, {

@@ -316,6 +316,7 @@
             unsavedChanges = false;
             document.getElementById('unsaved-bar').classList.remove('is-visible');
         }
+        unsavedGuard.add({ dirty: () => unsavedChanges, save: () => saveModelManager() });
 
         (function () {
             const panel = document.querySelector('.model-manager-panel');

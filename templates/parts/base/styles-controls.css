@@ -501,6 +501,31 @@
             .unsaved-bar.is-visible { transform: none; }
         }
 
+        /* Asked when a page with unsaved changes is left (static/unsaved-guard.js) */
+        .leave-dialog {
+            margin: auto;
+            width: min(440px, calc(100vw - 32px));
+            padding: 20px;
+            background: var(--bg-float);
+            color: var(--text-primary);
+            border: 1px solid var(--border-hover);
+            border-radius: var(--radius-md);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        .leave-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+        .leave-dialog h2 { margin: 0 0 8px; font-size: 1.1em; }
+        .leave-dialog p { margin: 0 0 18px; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
+        .leave-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+        .leave-buttons button { width: auto; margin: 0; padding: 8px 14px; font-size: var(--fs-sm); }
+        .leave-other {
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid var(--border-hover);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+        }
+        .leave-other:hover { background: var(--overlay-active); }
+
         .btn-save.btn-warning {
             background: var(--warning-solid);
             color: #0a0a0c;

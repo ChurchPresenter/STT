@@ -175,6 +175,7 @@
     spUnsaved = false;
     document.getElementById('unsaved-bar').classList.remove('is-visible');
   }
+  unsavedGuard.add({ dirty: () => spUnsaved, save: () => saveRecomputed() });
 
   // Both states say something. The old message only appeared while detection was off, so
   // "on" was silent and the row reflowed whenever it changed.

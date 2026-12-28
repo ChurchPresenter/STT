@@ -216,8 +216,16 @@
             return result;
         }
 
+        // The language and the translation also go with each upload, so once a file was sent
+        // with them they have served their purpose (script-upload.js).
+        const uploadGuard = unsavedGuard.track(['ft_language', 'ft_translate', 'ft_translate_to'], () => saveSettings(true));
+        const settingsGuard = unsavedGuard.track(
+            ['ft_translation_model', 'ft_use_gpu', 'file_model_type', 'file_whisper_model_select',
+             'file_faster_whisper_model_select', 'file_downloaded_model_select'],
+            () => saveSettings(true));
+
         // Save settings to server (includes model config)
-        async function saveSettings() {
+        async function saveSettings(quiet) {
             const settings = {
                 use_gpu: document.getElementById('ft_use_gpu').checked,
                 language: document.getElementById('ft_language').value,
@@ -242,7 +250,9 @@
 
                 // Also save model config
                 await saveFileModelConfigSilent();
-                alert('✅ Settings saved successfully!');
+                uploadGuard.clean();
+                settingsGuard.clean();
+                if (quiet !== true) alert('✅ Settings saved successfully!');
             } catch (error) {
                 alert('❌ Error: ' + error.message);
             }
@@ -250,6 +260,8 @@
 
         // Reload settings from config (includes model config)
         function reloadSettings() {
+            uploadGuard.clean();
+            settingsGuard.clean();
             loadSettings();
             loadFileModelConfig();
         }
