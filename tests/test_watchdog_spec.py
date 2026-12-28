@@ -18,6 +18,7 @@ or only when somebody runs the shipped artifact.
 from __future__ import annotations
 
 import ast
+import glob
 import os
 
 import pytest
@@ -34,15 +35,12 @@ def spec():
 
 
 def _stt_imports_at_module_scope():
-    """Every ``stt.*`` module watchdog.py imports before it can hand off.
+    """Every ``stt.*`` module watchdog.py and its parts import before it can hand off.
 
     Walks the module body and the bodies of module-level ``try``/``if`` blocks,
     which is where the real ones live — they sit in a try/except that retries with
     sys.path patched for source installs.
     """
-    with open(WATCHDOG, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read())
-
     found = set()
 
     def visit(body):
@@ -61,7 +59,9 @@ def _stt_imports_at_module_scope():
                 visit(node.orelse)
                 visit(getattr(node, "finalbody", []))
 
-    visit(tree.body)
+    for path in [WATCHDOG, *sorted(glob.glob(os.path.join(ROOT, "stt", "watchdog_parts", "*.py")))]:
+        with open(path, encoding="utf-8") as handle:
+            visit(ast.parse(handle.read()).body)
     return found
 
 

@@ -1,7 +1,9 @@
-"""The parts of the server reach shared state as ``srv.name``, which no linter can check.
+"""The parts of the server and the watchdog reach shared state as ``srv.name`` and ``wd.name``,
+which no linter can check.
 
 A misspelt one would only fail when that line runs, which may be in the middle of a service.
-So every name is checked here against what speech_to_text.py and the parts define.
+So every name is checked here against what speech_to_text.py (or stt/watchdog.py)
+and the parts define.
 """
 import ast
 from pathlib import Path
@@ -11,6 +13,8 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 MAIN = REPO / "speech_to_text.py"
 PARTS = sorted(p for p in (REPO / "stt" / "server").glob("*.py") if p.name != "__init__.py")
+WATCHDOG = REPO / "stt" / "watchdog.py"
+WATCHDOG_PARTS = sorted(p for p in (REPO / "stt" / "watchdog_parts").glob("*.py") if p.name != "__init__.py")
 
 
 def _tree(path):
@@ -19,7 +23,7 @@ def _tree(path):
 
 def _shared(tree, *kinds):
     return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.ctx, kinds)
-            and isinstance(n.value, ast.Name) and n.value.id == "srv"}
+            and isinstance(n.value, ast.Name) and n.value.id in ("srv", "wd")}
 
 
 def _defined(tree):
@@ -67,7 +71,14 @@ def test_nothing_replaces_a_parts_function():
     assert (MAIN_NAMES & set(FUNCTIONS)) <= imported
 
 
-@pytest.mark.parametrize("path", PARTS, ids=lambda p: p.stem)
+@pytest.mark.parametrize("path", WATCHDOG_PARTS, ids=lambda p: p.stem)
+def test_every_shared_watchdog_name_exists(path):
+    known = _bound(_tree(WATCHDOG)).union(*(_defined(_tree(p)) for p in WATCHDOG_PARTS))
+    unknown = _shared(_tree(path), ast.Load) - known
+    assert not unknown, f"{path.name} uses names nothing defines: {sorted(unknown)}"
+
+
+@pytest.mark.parametrize("path", PARTS + WATCHDOG_PARTS, ids=lambda p: p.stem)
 def test_nothing_shared_is_read_while_importing(path):
     """``srv`` is None until bind() runs, so a default argument or a constant cannot use it."""
     early = []
@@ -76,15 +87,16 @@ def test_nothing_shared_is_read_while_importing(path):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             parts = [*node.args.defaults, *node.args.kw_defaults, *node.decorator_list]
         elif isinstance(node, ast.ClassDef):
-            parts = [*node.bases, *node.decorator_list]
+            parts = [*node.bases, *node.decorator_list,
+                     *(n for n in node.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))]
         early += [n for part in parts if part is not None for n in _shared(part, ast.Load)]
     assert not early
 
 
 def test_every_part_is_listed():
-    text = (REPO / "stt" / "server" / "__init__.py").read_text(encoding="utf-8")
-    for path in PARTS:
-        assert text.count(f"    {path.stem},\n") == 2, f"{path.stem} is missing from stt/server/__init__.py"
+    for path in PARTS + WATCHDOG_PARTS:
+        listed = path.with_name("__init__.py").read_text(encoding="utf-8")
+        assert listed.count(f"    {path.stem},\n") == 2, f"{path.stem} is missing from its __init__.py"
 
 
 @pytest.mark.parametrize("holder", ["run", "worker"])
