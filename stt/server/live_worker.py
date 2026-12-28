@@ -15,7 +15,7 @@ from stt import (
     text_utils as _text_utils,
     worker_crash as _worker_crash,
 )
-from stt.server.live_audio import collect_live_audio, judge_live_audio
+from stt.server.live_audio import collect_live_audio, judge_live_audio, watch_microphone
 from stt.server.live_captions import (
     note_spoken_time,
     show_live_preview,
@@ -172,6 +172,8 @@ def run_live_session(worker):
     """One session, from opening the microphone to closing its database."""
     run = LiveValues()
     run.gate_audio = b""
+    run.mic_watch = None  # a played file has no microphone to lose
+    worker.end_reason = None
 
     read_live_settings(worker, run)
     if not open_live_audio(worker, run):
@@ -208,6 +210,10 @@ def run_live_session(worker):
             # invisibly to anyone watching the UI.
             if worker.source is not None:
                 srv.transcription_state["audio_stalled"] = getattr(worker.source, "is_stalled", False)
+
+            watch_microphone(worker, run)
+            if not worker.is_running:
+                break
 
             # End of a played audio file: finalize the last phrase
             # via the existing phrase-timeout path, then stop just
@@ -315,6 +321,8 @@ def run_live_session(worker):
 
     # Clean up resources before exiting
     print("\nCleaning up resources...")
+    if run.mic_watch is not None:
+        run.mic_watch.close()
 
     finish_live_engine(worker, run)
 

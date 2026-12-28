@@ -8,7 +8,40 @@ import time
 from queue import Full
 from typing import Any
 
+from stt import mic_watch
+
 srv: Any = None
+
+
+def watch_microphone(worker, run):
+    """Every pass: a microphone that was unplugged is looked for, and the operator is told."""
+    if run.mic_watch is None:
+        return
+    seen = run.mic_watch.poll()
+    if seen == mic_watch.OK:
+        return
+    if seen == mic_watch.LOST:
+        silence = run.mic_watch.silence()
+        if silence:
+            run.data_queue.put(silence)
+        if not srv.transcription_state.get("audio_lost"):
+            print(f"[AUDIO] Microphone disconnected; looking for it for {mic_watch.SEARCH_SECONDS:.0f}s", flush=True)
+            _show_microphone(True, mic_watch.lost_message(run.mic_watch.name))
+        return
+    if seen == mic_watch.BACK:
+        print(f"[AUDIO] Microphone is back on {worker.source.device_name}", flush=True)
+        srv.transcription_state["audio_device"] = str(worker.source.device_name)
+        _show_microphone(False, None)
+        return
+    print("[AUDIO] Microphone did not come back; stopping transcription", flush=True)
+    worker.end_reason = mic_watch.gave_up_message(run.mic_watch.name)
+    worker.is_running = False
+
+
+def _show_microphone(lost, message):
+    with srv._transcription_state_lock:
+        srv.transcription_state["audio_lost"] = lost
+        srv.transcription_state["error"] = message
 
 
 def collect_live_audio(worker, run):

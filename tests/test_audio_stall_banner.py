@@ -194,4 +194,17 @@ class TestDigitalSilence:
         assert run_banner({"running": False, "audio_silent": True})["display"] == "none"
 
     def test_the_health_tile_reads_no_signal_for_it_too(self):
-        assert "t.audio_stalled || t.audio_silent" in page_source(HEALTH)
+        assert "t.audio_lost || t.audio_stalled || t.audio_silent" in page_source(HEALTH)
+
+
+class TestUnplugged:
+    """The microphone is gone and being looked for (stt/mic_watch.py)."""
+
+    def test_it_is_said_at_once_and_with_the_servers_words(self):
+        dom = run_banner({"running": True, "audio_lost": True, "audio_stalled": True, "error": "Desk is disconnected"})
+        assert (dom["display"], dom["text"], dom["title"]) == ("flex", "Microphone disconnected", "Desk is disconnected")
+        assert dom["classes"] == ["error"]
+
+    def test_it_goes_away_when_the_microphone_is_back_or_the_session_ended(self):
+        assert run_banner({"running": True, "audio_lost": False})["display"] == "none"
+        assert run_banner({"running": False, "audio_lost": True})["display"] == "none"

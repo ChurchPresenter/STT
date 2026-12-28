@@ -79,7 +79,7 @@
                         btnStart.disabled = true;
                         btnStop.disabled = false;
                         statusText.style.color = 'var(--success)';
-                        // The chosen model keeps stopping: no captions until it recovers.
+                        // The chosen model keeps stopping, or the microphone is unplugged: no captions until it is back.
                         if (state.error) {
                             statusMessage.textContent = state.error;
                             statusText.style.color = 'var(--danger)';

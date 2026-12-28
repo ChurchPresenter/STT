@@ -425,7 +425,7 @@
         // number that looks like silence.
         // audio_silent is the other dead mic: data arrives but is exactly zero
         // (on macOS, a refused microphone permission).
-        if (t.audio_stalled || t.audio_silent) {
+        if (t.audio_lost || t.audio_stalled || t.audio_silent) {
             $("m-audio").textContent = "No signal";
             $("m-audio-bar").style.width = "0%";
             setStatus("c-audio", "error");
@@ -434,7 +434,9 @@
             $("m-audio-bar").style.width = Math.max(0, Math.min(100, t.audio_level || 0)) + "%";
             setStatus("c-audio", null);
         }
-        $("m-audiotype").textContent = t.audio_stalled
+        $("m-audiotype").textContent = t.audio_lost
+            ? "microphone disconnected, looking for it"
+            : t.audio_stalled
             ? "no audio from the microphone"
             : t.audio_silent
             ? "microphone sending pure silence (check mic permission)"

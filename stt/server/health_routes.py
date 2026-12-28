@@ -251,6 +251,7 @@ def get_health():
             "audio_level": ts.get("audio_level", 0) if running else 0,
             "audio_db": ts.get("audio_db"),
             "audio_stalled": ts.get("audio_stalled", False) if running else False,
+            "audio_lost": ts.get("audio_lost", False) if running else False,
             "audio_silent": ts.get("audio_silent", False) if running else False,
             "audio_type": ts.get("audio_type") if running else None,
             "detection_mode": ts.get("detection_mode") if running else None,
