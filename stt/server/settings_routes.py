@@ -233,12 +233,12 @@ def update_config():
                 # stale stable-name so it doesn't keep resolving to a real device.
                 srv.config.setdefault("audio", {})["default_microphone_name"] = ""
             elif new_mic:
-                from stt.audio_capture import list_audio_devices
+                from stt.audio_capture import list_audio_devices, name_to_save
                 markers = srv.config.get("audio", {}).get("deprioritize_device_markers", [])
-                devices = list_audio_devices(deprioritize_markers=markers)
-                matched = next((d for d in devices if d.get("name") == new_mic), None)
-                if matched and matched.get("card_id"):
-                    srv.config.setdefault("audio", {})["default_microphone_name"] = matched["card_id"]
+                stable_name = name_to_save(new_mic, list_audio_devices(deprioritize_markers=markers))
+                # One sent along with the choice is the caller's own.
+                if stable_name or (stable_name == "" and not new_config["audio"].get("default_microphone_name")):
+                    srv.config.setdefault("audio", {})["default_microphone_name"] = stable_name
         except Exception as e:
             srv.app_logger.warning(f"Could not derive stable microphone name: {e}")
 

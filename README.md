@@ -232,17 +232,10 @@ transcription resumes unattended mid-service. Note it starts a **new session** r
 resuming the old one: a new database and `session_id`, so the transcript splits at the
 restart point, and crash backoff plus device and model init costs 5–60 seconds.
 
-Two failure modes to know before enabling it on a machine you won't be watching:
-
-- **No retry if the audio device isn't ready.** Autostart fires the moment the server
-  reaches its entry point, and the worker opens the device before loading the model. On a
-  cold boot — especially with a USB interface — the card may not have enumerated yet. If
-  device init fails, the worker parks idle and nothing tries again until the process
-  restarts. The bundled systemd unit orders on `network.target` only, not on sound.
-- **A missing microphone doesn't error, it falls back.** Device resolution tries the saved
-  card name, then the configured device, then `default`, then `plughw:0,0`. If your
-  configured input is absent the run can start on a different input and record a full
-  session from it. Confirm the device by name after any hardware change.
+**The microphone is waited for.** Right after a cold boot a USB interface may not be there yet, so
+STT keeps looking until it is, shows "Waiting for the microphone" on the page, and then starts by
+itself. The same goes for the Start button. It never records from another input in its place. Only
+when no input was ever chosen (Default) does it use the system's default, or else the first one.
 
 ## Privacy & Telemetry
 

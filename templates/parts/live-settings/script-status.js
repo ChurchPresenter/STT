@@ -89,6 +89,7 @@
                         btnStart.disabled = true;
                         btnStop.disabled = false; // Allow stopping during startup
                         statusText.style.color = 'var(--warning)';
+                        if (state.error) statusMessage.textContent = state.error;  // waiting for the microphone
                     } else if (state.status === 'stopping') {
                         statusIndicator.className = 'status-indicator starting';
                         btnStart.disabled = true;

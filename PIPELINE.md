@@ -12,7 +12,7 @@ from `config/config.default.json`.
 - [Several processes, not one](#several-processes-not-one)
 - [Live audio to a saved row](#live-audio-to-a-saved-row)
 - [A streaming speech model instead of Whisper](#a-streaming-speech-model-instead-of-whisper)
-- [When the microphone is unplugged](#when-the-microphone-is-unplugged)
+- [When the microphone is missing or unplugged](#when-the-microphone-is-missing-or-unplugged)
 - [Three ways a row gets written](#three-ways-a-row-gets-written)
 - [Why a row was hidden](#why-a-row-was-hidden)
 - [Calibration — the other thing that stops transcription](#calibration--the-other-thing-that-stops-transcription)
@@ -157,14 +157,17 @@ session never changes with the setting; a new choice applies at the next Start.
 
 ---
 
-## When the microphone is unplugged
+## When the microphone is missing or unplugged
 
-The capture thread ends when its device disappears. `stt/mic_watch.py` notices, warns on the page
+**At Start** the chosen microphone is waited for until it is there or Stop is pressed, with the
+reason on the page. The system default, then the first hardware device, are only used when nobody
+chose an input.
+
+**During a session** the capture thread ends when its device disappears. `stt/mic_watch.py` notices, warns on the page
 and looks for the **same** microphone by name once a second for 60 seconds. Silence is fed for the
 time in between, so the open sentence closes and later times stay right. When it is back the same
 session carries on; when it is not, the session ends with the reason. Another input is never opened
-in its place. That is stricter than *starting* a session, which still tries the system default and
-then the first hardware device when the saved microphone is missing.
+in its place.
 
 ---
 
@@ -807,7 +810,7 @@ anyone edits the file, and these did. Search for the name.
 | Filters | `stt/text_utils.py` — `filter_hallucinated_text`, `is_whisper_hallucination`, `is_fuzzy_duplicate`, `apply_profanity_filter` |
 | Live caption loop | `stt/server/live_worker.py` — `run_live_session` · the `live_*` modules beside it |
 | Streaming speech model | `stt/server/live_engine.py` · `stt/streaming_engine.py` · `stt/speech_sidecar.py` · `stt/streaming_asr.py` · `stt/speech_engines.py` |
-| Unplugged microphone | `stt/mic_watch.py` — `MicWatch` |
+| Missing or unplugged microphone | `stt/mic_watch.py` — `inputs_to_try`, `MicWatch` · `open_live_audio` |
 | Clearing the screens | `stt/display_clear.py` |
 | Spoken word to screen | `stt/caption_latency.py` · `stt/latency_routes.py` |
 | Local LLM process | `stt/llm_process.py` — `LlmProcess` · `stt/llm_sidecar.py` |

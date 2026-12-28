@@ -9,7 +9,6 @@ import sqlite3
 import tempfile
 import time
 from datetime import datetime
-from sys import platform
 from typing import Any
 
 from stt import (
@@ -22,7 +21,8 @@ from stt import (
 from stt.caption_latency import SpokenTimes, TimedQueue
 from stt.coercion import coerce_int
 from stt.hypothesis_buffer import LocalAgreementBuffer
-from stt.mic_watch import MicWatch
+from stt.mic_watch import START_RETRY_SECONDS, MicWatch, inputs_to_try, waiting_message
+from stt.server.live_audio import show_microphone
 from stt.session_meta import asr_row_label as _session_asr_row_label
 
 srv: Any = None
@@ -179,196 +179,137 @@ def read_live_settings(worker, run):
     # Definitely do this, dynamic energy compensation lowers the energy threshold dramtically to a point where the SpeechRecognizer never stops recording.
     worker.recorder.dynamic_energy_threshold = False
 
-    # Initialize ffmpeg audio backend with multi-level fallback
     worker.source = None
 
 
 def open_live_audio(worker, run):
-    """Open the chosen microphone or test file. Returns False when the session must not go on."""
-    from stt.audio_capture import create_compatible_audio_source, list_audio_devices
+    """Open the chosen microphone or test file. Returns False when the session must not go on.
 
-    # A configured file path wins: when default_microphone points at an
-    # existing file (a "Test Audio File" selection), drive the pipeline from
-    # that file only. No mic fallback, so a bad/missing file errors visibly
-    # instead of silently reverting to hardware capture.
-    if run.args.default_microphone and os.path.isfile(run.args.default_microphone):
-        print(f"[AUDIO] File playback mode: {run.args.default_microphone}")
-        audio_devices_to_try = [run.args.default_microphone]
-    else:
-        # Resolve saved stable device name (e.g. "UR22mkII") against the CURRENT
-        # ALSA enumeration first, since plughw:N,0 indices are not stable across
-        # reboots (USB vs onboard/GPU HDA cards can enumerate in either order).
-        resolved_device = None
+    A microphone that is not there is waited for until Stop is pressed: right after the computer
+    starts it may take a while to appear, and no other input ever stands in for it."""
+    chosen = run.args.default_microphone or ""
+    if chosen and os.path.isfile(chosen):
+        # A "Test Audio File" either plays or says why not.
+        print(f"[AUDIO] File playback mode: {chosen}")
         run.known_devices = []
-        saved_mic_name = run.audio_config.get("default_microphone_name", "")
-        if saved_mic_name:
-            try:
-                from stt.audio_capture import FFmpegAudioCapture
-                markers = run.audio_config.get("deprioritize_device_markers", [])
-                current_devices = list_audio_devices(deprioritize_markers=markers)
-                run.known_devices = current_devices
-                matched = FFmpegAudioCapture.resolve_device_by_name(saved_mic_name, current_devices)
-                if matched:
-                    resolved_device = matched["name"]
-                    print(f"[AUDIO] Resolved saved device name '{saved_mic_name}' -> '{resolved_device}'")
-                else:
-                    print(f"[AUDIO] WARNING: Saved device name '{saved_mic_name}' not found in current devices; falling back")
-            except Exception as e:
-                print(f"[AUDIO] WARNING: Device name resolution failed: {e}")
-
-        # Try multiple audio devices in order of preference
-        audio_devices_to_try = [
-            resolved_device,           # Name-resolved device (correct card, current index)
-            run.args.default_microphone,  # Configured device (e.g., plughw:1,0)
-            "default",                 # System default
-            "plughw:0,0"              # First hardware device
-        ]
-
-    last_error = None
-    for device in audio_devices_to_try:
-        # Skip invalid entries
-        if not device or device == "list":
-            continue
-
         try:
-            srv._worker_stage(f"2/5 opening audio device {device}")
-            print(f"[INIT] Step 2/5: Trying audio device: {device}")
-            # Get backup settings from config for MPEG-TS backup
-            backup_cfg = run.process_config.get("audio_backup", {})
-            # Check if .ts backup is enabled (default True for backward compatibility)
-            ts_enabled = backup_cfg.get("ts_enabled", True)
-            ts_filename_format = backup_cfg.get("filename_format", "").strip() or "%Y-%m-%d_%H%M%S"
-            ts_filename_prefix = backup_cfg.get("filename_prefix", "")
-            # Build full backup directory path (same as .wav uses)
-            ts_base_dir = backup_cfg.get("base_directory", "").strip() or srv.BACKUP_DIR
-            ts_path_format = backup_cfg.get("path_format", "").strip() or "%Y/%m"
-            ts_formatted_path = datetime.now().strftime(ts_path_format)
-            ts_backup_dir = os.path.join(ts_base_dir, ts_formatted_path) if ts_enabled else None
-            hq_target = _hq_audio.resolve_target(
-                run.process_config.get("audio", {}).get("listen_stream"), True, str(device), 1)
-            worker.source = create_compatible_audio_source(
-                device_name=device,
-                sample_rate=16000,
-                backup_dir=ts_backup_dir,
-                filename_format=ts_filename_format,
-                filename_prefix=ts_filename_prefix,
-                ts_enabled=ts_enabled,
-                hq_format=(hq_target.sample_rate, hq_target.channels) if hq_target else None,
-                on_hq_chunk=srv._queue_hq_chunk,
-                chunk_duration=srv.live_chunk_seconds(run.process_config),
-            )
-            # Start the ffmpeg capture (it will populate the data_queue)
-            worker.source.start()
-            srv.transcription_state["audio_device"] = str(device) if device is not None else None
-            print(f"[OK] Audio initialized successfully with device: {device}")
-            # File-playback mode (a "Test Audio File"): expose the
-            # source + its total length so the UI can show a
-            # duration trackbar. Playback is ffmpeg -re (real time),
-            # so session elapsed ~= playback position. A mic clears
-            # these so a prior file's bar can't linger.
-            if os.path.isfile(device):
-                _dur = _audio_file.wav_duration_seconds(device)
-                if _dur is None:
-                    try:
-                        import librosa
-                        _dur = float(librosa.get_duration(path=device))
-                    except Exception:
-                        _dur = None
-                srv.transcription_state["is_file_playback"] = True
-                srv.transcription_state["playback_source"] = os.path.basename(device)
-                srv.transcription_state["playback_duration"] = _dur
-            else:
-                srv.transcription_state["is_file_playback"] = False
-                srv.transcription_state["playback_source"] = None
-                srv.transcription_state["playback_duration"] = None
-            if not os.path.isfile(device):
-                known = next((d for d in run.known_devices if d.get("name") == device), None)
-                run.mic_watch = MicWatch(worker.source, known, list_audio_devices)
-            break  # Success! Exit the loop
+            srv._worker_stage(f"2/5 opening audio file {chosen}")
+            _open_input(worker, run, chosen)
+        except Exception as e:
+            _close_input(worker)
+            worker.end_reason = f"The audio file could not be opened: {e}"
+            print(f"[ERROR] {worker.end_reason}")
+            worker.is_running = False
+            return False
+        return True
+
+    name = run.audio_config.get("default_microphone_name", "") or ""
+    label = name or ("" if chosen in ("", "default", "list") or chosen.isdigit() else chosen)
+    shown = None
+    while worker.is_running:
+        # Every pass, so the check for a stuck start sees that this one is not (stt/start_watch.py).
+        srv._worker_stage(f"2/5 opening {label or 'the microphone'}")
+        problem = _try_microphone(worker, run, chosen, name)
+        if problem is None:
+            if shown:
+                print(f"[AUDIO] Microphone found on {worker.source.device_name}", flush=True)
+                show_microphone(False, None)
+            return True
+        message = waiting_message(label, problem)
+        if message != shown:
+            print(f"[AUDIO] Waiting for the microphone at start: {problem or 'not connected'}", flush=True)
+            show_microphone(True, message)
+            shown = message
+        next_try = time.monotonic() + START_RETRY_SECONDS
+        while worker.is_running and time.monotonic() < next_try:
+            srv.handle_live_commands(worker, run)  # Stop
+            time.sleep(0.1)
+    return False
+
+
+def _try_microphone(worker, run, chosen, name):
+    """Open it if it is there. None when it is recording, else why not ("" when not connected)."""
+    from stt.audio_capture import list_audio_devices
+
+    run.known_devices = list_audio_devices(
+        deprioritize_markers=run.audio_config.get("deprioritize_device_markers", []))
+    problem = ""
+    for device in inputs_to_try(chosen, name, run.known_devices):
+        try:
+            _open_input(worker, run, device)
+            return None
         except Exception as e:
             print(f"[WARN] Audio device '{device}' failed: {e}")
-            last_error = e
-            # Clean up failed source
-            if worker.source:
-                try:
-                    worker.source.stop()
-                except Exception:
-                    pass
-            worker.source = None
-            # Continue to next device
+            problem = problem or str(e) or type(e).__name__
+            _close_input(worker)
+    return problem
 
-    # If all devices failed, check if ANY audio devices exist
-    if not worker.source:
-        error_msg = None
+
+def _close_input(worker):
+    if worker.source:
         try:
-            import subprocess
-            print("[CHECK] Checking for available audio devices...")
-            if platform.startswith('win'):
-                # Windows: use PowerShell to check for audio devices
-                # PowerShell writes a pipe in the OEM codepage, and the
-                # worker runs in UTF-8 mode, so a localized device name
-                # ("Микрофон") killed the reader thread (STT-2C).
-                run.result = subprocess.run(
-                    ["powershell", "-Command", "Get-WmiObject Win32_SoundDevice | Select-Object Name"],
-                    capture_output=True,
-                    text=True,
-                    encoding="oem",
-                    errors="replace",
-                    timeout=5,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                if not run.result.stdout.strip() or "name" not in run.result.stdout.lower():
-                    error_msg = "No audio devices found on system. Please connect a microphone."
-                else:
-                    error_msg = f"All audio devices failed to initialize. Last error: {last_error}"
-            else:
-                run.result = subprocess.run(
-                    ["arecord", "-l"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5
-                )
-                if "no soundcards found" in run.result.stderr.lower() or "no soundcards found" in run.result.stdout.lower():
-                    error_msg = "No audio devices found on system. Please connect a microphone."
-                else:
-                    error_msg = f"All audio devices failed to initialize. Last error: {last_error}"
-        except FileNotFoundError:
-            error_msg = f"Audio initialization failed: {last_error}. Unable to check for devices."
+            worker.source.stop()
         except Exception:
-            error_msg = f"Audio initialization failed: {last_error}"
-
-        print(f"[ERROR] {error_msg}")
-        import traceback
-        traceback.print_exc()
-
-        # Update state to notify UI
-        with srv._transcription_state_lock:
-            srv.transcription_state["running"] = False
-            srv.transcription_state["status"] = "error"
-            srv.transcription_state["error"] = error_msg
-            worker.end_reason = error_msg  # or closing the session would clear it
-            srv.transcription_state["message"] = "Audio initialization failed"
-        # Clear the worker-local run flag too, so the outer loop
-        # parks in its idle branch instead of re-entering main()
-        # in a hot loop (audio_model is still None here).
-        worker.is_running = False
-        return False
+            pass
+    worker.source = None
 
 
-    # Check if stop was requested during audio initialization
-    if not worker.is_running:
-        print(
-            "[INFO] Stop requested during audio initialization, cleaning up..."
-        )
-        if worker.source:
+def _open_input(worker, run, device):
+    """Start recording from ``device``, a microphone's address or a file."""
+    from stt.audio_capture import create_compatible_audio_source, list_audio_devices
+
+    print(f"[INIT] Step 2/5: Trying audio device: {device}")
+    # Get backup settings from config for MPEG-TS backup
+    backup_cfg = run.process_config.get("audio_backup", {})
+    # Check if .ts backup is enabled (default True for backward compatibility)
+    ts_enabled = backup_cfg.get("ts_enabled", True)
+    ts_filename_format = backup_cfg.get("filename_format", "").strip() or "%Y-%m-%d_%H%M%S"
+    ts_filename_prefix = backup_cfg.get("filename_prefix", "")
+    # Build full backup directory path (same as .wav uses)
+    ts_base_dir = backup_cfg.get("base_directory", "").strip() or srv.BACKUP_DIR
+    ts_path_format = backup_cfg.get("path_format", "").strip() or "%Y/%m"
+    ts_formatted_path = datetime.now().strftime(ts_path_format)
+    ts_backup_dir = os.path.join(ts_base_dir, ts_formatted_path) if ts_enabled else None
+    hq_target = _hq_audio.resolve_target(
+        run.process_config.get("audio", {}).get("listen_stream"), True, str(device), 1)
+    worker.source = create_compatible_audio_source(
+        device_name=device,
+        sample_rate=16000,
+        backup_dir=ts_backup_dir,
+        filename_format=ts_filename_format,
+        filename_prefix=ts_filename_prefix,
+        ts_enabled=ts_enabled,
+        hq_format=(hq_target.sample_rate, hq_target.channels) if hq_target else None,
+        on_hq_chunk=srv._queue_hq_chunk,
+        chunk_duration=srv.live_chunk_seconds(run.process_config),
+    )
+    # Start the ffmpeg capture (it will populate the data_queue)
+    worker.source.start()
+    srv.transcription_state["audio_device"] = str(device) if device is not None else None
+    print(f"[OK] Audio initialized successfully with device: {device}")
+    # File-playback mode (a "Test Audio File"): expose the
+    # source + its total length so the UI can show a
+    # duration trackbar. Playback is ffmpeg -re (real time),
+    # so session elapsed ~= playback position. A mic clears
+    # these so a prior file's bar can't linger.
+    if os.path.isfile(device):
+        _dur = _audio_file.wav_duration_seconds(device)
+        if _dur is None:
             try:
-                if hasattr(worker.source, "__del__"):
-                    worker.source.__del__()
-                del worker.source
+                import librosa
+                _dur = float(librosa.get_duration(path=device))
             except Exception:
-                pass
-        return False  # Exit main() function early
-    return True
+                _dur = None
+        srv.transcription_state["is_file_playback"] = True
+        srv.transcription_state["playback_source"] = os.path.basename(device)
+        srv.transcription_state["playback_duration"] = _dur
+    else:
+        srv.transcription_state["is_file_playback"] = False
+        srv.transcription_state["playback_source"] = None
+        srv.transcription_state["playback_duration"] = None
+    if not os.path.isfile(device):
+        known = next((d for d in run.known_devices if d.get("name") == device), None)
+        run.mic_watch = MicWatch(worker.source, known, list_audio_devices)
 
 
 def load_live_models(worker, run):

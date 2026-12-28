@@ -26,19 +26,19 @@ def watch_microphone(worker, run):
             run.data_queue.put(silence)
         if not srv.transcription_state.get("audio_lost"):
             print(f"[AUDIO] Microphone disconnected; looking for it for {mic_watch.SEARCH_SECONDS:.0f}s", flush=True)
-            _show_microphone(True, mic_watch.lost_message(run.mic_watch.name))
+            show_microphone(True, mic_watch.lost_message(run.mic_watch.name))
         return
     if seen == mic_watch.BACK:
         print(f"[AUDIO] Microphone is back on {worker.source.device_name}", flush=True)
         srv.transcription_state["audio_device"] = str(worker.source.device_name)
-        _show_microphone(False, None)
+        show_microphone(False, None)
         return
     print("[AUDIO] Microphone did not come back; stopping transcription", flush=True)
     worker.end_reason = mic_watch.gave_up_message(run.mic_watch.name)
     worker.is_running = False
 
 
-def _show_microphone(lost, message):
+def show_microphone(lost, message):
     with srv._transcription_state_lock:
         srv.transcription_state["audio_lost"] = lost
         srv.transcription_state["error"] = message

@@ -40,7 +40,9 @@
         // Only meaningful mid-run: a stopped session has no microphone to be
         // quiet, and the flag is stale until the next start.
         // Unplugged: known at once, and being looked for (stt/mic_watch.py). It wins over both.
-        const lost = !!(state && state.running && state.audio_lost);
+        // At Start it is waited for, which is the one warning a session that is not running yet has.
+        const starting = !!(state && state.status === 'starting');
+        const lost = !!(state && (state.running || starting) && state.audio_lost);
         const stalled = !lost && !!(state && state.running && state.audio_stalled);
         // Audio arriving but every sample exactly zero: the OS is withholding
         // the signal. A refused macOS microphone permission looks like this —
@@ -55,7 +57,7 @@
         dot.classList.remove('warning', 'inactive', 'active', 'starting');
         dot.classList.add('error');
         if (lost) {
-          text.textContent = 'Microphone disconnected';
+          text.textContent = starting ? 'Waiting for the microphone' : 'Microphone disconnected';
           text.title = state.error || 'Plug the microphone back in. STT is looking for it.';
         } else if (stalled) {
           text.textContent = 'No audio for 10s+';
