@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stt import asr_catalog, asr_model_routes, translation_model_routes, voice_model_routes
+from stt import asr_catalog, asr_library_routes, asr_model_routes, translation_model_routes, voice_model_routes
 
 flask = pytest.importorskip("flask")
 
@@ -24,14 +24,16 @@ def server(tmp_path, monkeypatch):
     def voice_dir(name):
         return str(models / "tts" / name)
 
-    asr_model_routes.register(app, asr_model_routes.Host(
+    host = asr_model_routes.Host(
         models_dir=str(models), config=lambda: box.config,
         save_config=lambda c: box.saved.append(json.loads(json.dumps(c))),
         state_get=lambda key, default=None: box.state.get(key, default), check_ip_whitelist=lambda: box.allowed,
         models_not_writable_response=lambda: None, lazy_import_ml_libraries=lambda: None,
         remove_tts_model=lambda: app.view_functions["remove_tts_model"](), piper_model_dir=voice_dir,
         supertonic_dir=lambda: voice_dir("supertonic"), is_piper_model_downloaded=lambda name: False,
-        is_supertonic_downloaded=lambda: False))
+        is_supertonic_downloaded=lambda: False)
+    asr_model_routes.register(app, host)
+    asr_library_routes.register(app, host)
     translation_model_routes.register(app, translation_model_routes.Host(
         app_dir=str(tmp_path), models_dir=str(models), check_ip_whitelist=lambda: box.allowed,
         models_not_writable_response=lambda: None, ensure_panns_labels_csv=lambda: None,

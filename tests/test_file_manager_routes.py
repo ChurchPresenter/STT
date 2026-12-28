@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stt import paths
+from stt import file_mover_routes, paths
 from stt.config_secrets import MASK
 from stt.file_manager_routes import Host, register
 
@@ -18,14 +18,16 @@ def server(tmp_path):
                           allowed=True, live=None, saved=[], root=tmp_path / "data")
     box.root.mkdir()
     app = flask.Flask(__name__)
-    register(app, Host(
+    host = Host(
         app_dir=str(box.root), config_file=str(box.root / "config.json"), config=lambda: box.config,
         save_config=lambda c: box.saved.append(json.loads(json.dumps(c))), state=lambda: {"db_name": box.live},
         state_get=lambda key, default=None: default, check_ip_whitelist=lambda: box.allowed,
         control_params=lambda keep_blank=False: flask.request.get_json(silent=True) or {},
         safe_managed_path=lambda p, base_dir=None: paths.safe_managed_path(p, base_dir or str(box.root)),
         make_db_world_readable=lambda p: None, sweep_db_sidecars=lambda: None,
-        mover_running=lambda trigger: None, mover_result=lambda trigger, result: None, mover_runtime=lambda: {}))
+        mover_running=lambda trigger: None, mover_result=lambda trigger, result: None, mover_runtime=lambda: {})
+    register(app, host)
+    file_mover_routes.register(app, host)
     box.app, box.http = app, app.test_client()
     return box
 

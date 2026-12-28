@@ -38,6 +38,7 @@ module = [
     "stt.early_release",
     "stt.speech_gate",
     "stt.asr_catalog",
+    "stt.asr_library_routes",
     "stt.asr_model_routes",
     "stt.repo_download",
     "stt.translation_model_routes",
@@ -45,6 +46,7 @@ module = [
     "stt.access_routes",
     "stt.uv_release",
     "stt.file_manager_routes",
+    "stt.file_mover_routes",
     "stt.config_secrets",
     "stt.text_utils",
     "stt.digital_silence",
@@ -122,7 +124,7 @@ disallow_untyped_defs = true
 [[tool.mypy.overrides]]
 # Moved out of speech_to_text.py as they were, and still without annotations. Remove a module
 # from here once it is annotated.
-module = "stt.server.*"
+module = ["stt.server.*", "stt.watchdog_parts.*"]
 check_untyped_defs = false
 disable_error_code = ["import-untyped"]
 

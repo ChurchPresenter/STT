@@ -11,10 +11,12 @@ import threading
 
 from stt import (
     access_routes as _access_routes,
+    asr_library_routes as _asr_library_routes,
     asr_model_routes as _asr_model_routes,
     demo_mode as _demo_mode,
     fd_limit as _fd_limit,
     file_manager_routes as _file_manager_routes,
+    file_mover_routes as _file_mover_routes,
     shutdown_channel as _shutdown_channel,
     translation_model_routes as _translation_model_routes,
     voice_model_routes as _voice_model_routes,
@@ -45,7 +47,7 @@ def attach_route_groups():
         download=lambda *a, **k: download_url_to_file(*a, **k),  # defined further down
         idle_since=lambda: srv._transcription_idle_since,
     ))
-    _file_manager_routes.register(srv.app, _file_manager_routes.Host(
+    host = _file_manager_routes.Host(
         app_dir=srv.APP_DIR,
         config_file=srv.CONFIG_FILE,
         config=lambda: srv.config,
@@ -60,8 +62,10 @@ def attach_route_groups():
         mover_running=srv.set_file_mover_running,
         mover_result=srv.set_file_mover_result,
         mover_runtime=srv.get_file_mover_runtime,
-    ))
-    _asr_model_routes.register(srv.app, _asr_model_routes.Host(
+    )
+    _file_manager_routes.register(srv.app, host)
+    _file_mover_routes.register(srv.app, host)
+    host = _asr_model_routes.Host(
         models_dir=srv.MODELS_DIR,
         config=lambda: srv.config,
         save_config=srv.save_config,
@@ -74,7 +78,9 @@ def attach_route_groups():
         supertonic_dir=lambda *a, **k: srv._get_supertonic_dir(*a, **k),
         is_piper_model_downloaded=lambda *a, **k: srv._is_piper_model_downloaded(*a, **k),
         is_supertonic_downloaded=lambda *a, **k: srv._is_supertonic_downloaded(*a, **k),
-    ))
+    )
+    _asr_model_routes.register(srv.app, host)
+    _asr_library_routes.register(srv.app, host)
     _translation_model_routes.register(srv.app, _translation_model_routes.Host(
         app_dir=srv.APP_DIR,
         models_dir=srv.MODELS_DIR,
