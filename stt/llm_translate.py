@@ -613,25 +613,6 @@ def scan_gguf_models(models_dir: str) -> List[Dict[str, Any]]:
     return out
 
 
-def resolve_gpu_layers(n_gpu_layers: Any, has_gpu: bool) -> int:
-    """Layers to offload to the GPU: -1 for all, 0 for none.
-
-    "auto" (the default) means all layers when an accelerator is present and none
-    otherwise. CPU-only is the safe fallback rather than an error, because a caption
-    is short — measured p50 19 output tokens — so CPU inference is slow but viable,
-    and refusing to run at all would be worse than running slowly.
-    """
-    if isinstance(n_gpu_layers, int):
-        return n_gpu_layers
-    text = str(n_gpu_layers or "auto").strip().lower()
-    if text in ("auto", ""):
-        return -1 if has_gpu else 0
-    try:
-        return int(text)
-    except ValueError:
-        return -1 if has_gpu else 0
-
-
 def extract_chat_text(response: Optional[Mapping[str, Any]]) -> Optional[str]:
     """Pull the assistant text out of either response shape, or None.
 

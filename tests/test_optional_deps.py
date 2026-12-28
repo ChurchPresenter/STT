@@ -104,24 +104,19 @@ def test_install_command_targets_the_venv_interpreter():
                    "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.0"]
 
 
-def test_windows_gets_the_prebuilt_wheel_and_never_a_source_build():
-    args = od._llama_cpp_args("win32", nvidia=False)
+@pytest.mark.parametrize("platform", ["win32", "linux", "darwin"])
+@pytest.mark.parametrize("nvidia", [True, False])
+def test_every_platform_gets_a_ready_made_build(platform, nvidia):
+    args = od._llama_cpp_args(platform, nvidia=nvidia)
     assert args[:2] == ["--only-binary", "llama-cpp-python"]
-    assert od.LLAMA_CPP_WINDOWS_INDEX in args
-    cmd = od.install_command("uv", "py", "llama-cpp-python>=0.3.0", args)
-    assert cmd[-len(args):] == args
-
-
-def test_windows_with_an_nvidia_card_gets_the_cuda_wheel():
-    args = od._llama_cpp_args("win32", nvidia=True)
-    assert od.LLAMA_CPP_WINDOWS_CUDA_INDEX in args
-    assert od.LLAMA_CPP_WINDOWS_INDEX not in args
-    assert args[:2] == ["--only-binary", "llama-cpp-python"]
+    want = od.LLAMA_CPP_METAL_INDEX if platform == "darwin" else od.LLAMA_CPP_CUDA_INDEX if nvidia else od.LLAMA_CPP_INDEX
+    assert args[-1] == want
+    assert od.install_command("uv", "py", "llama-cpp-python>=0.3.0", args)[-len(args):] == args
 
 
 def test_gpu_detection_is_what_the_registered_dep_uses(monkeypatch):
     monkeypatch.setattr(od, "has_nvidia_gpu", lambda: True)
-    assert od.LLAMA_CPP_WINDOWS_CUDA_INDEX in od.OPTIONAL_DEPS[0].extra_args("win32")
+    assert od.LLAMA_CPP_CUDA_INDEX in od.OPTIONAL_DEPS[0].extra_args("win32")
 
 
 def test_no_nvidia_smi_means_no_gpu(monkeypatch):
@@ -132,12 +127,6 @@ def test_no_nvidia_smi_means_no_gpu(monkeypatch):
 def test_package_name_strips_the_version_spec():
     assert od._package_name("llama-cpp-python>=0.3.0") == "llama-cpp-python"
     assert od._package_name("pkg[extra]==1.0") == "pkg"
-
-
-@pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_other_platforms_keep_the_plain_install(platform):
-    assert od.OPTIONAL_DEPS[0].extra_args(platform) == []
-    assert od._llama_cpp_args(platform, nvidia=True) == []
 
 
 # ─── ensure() ────────────────────────────────────────────────────────

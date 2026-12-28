@@ -4,8 +4,10 @@ Moved out of speech_to_text.py unchanged. See stt/server/__init__.py for ``srv``
 """
 from typing import Any
 import os
+import sys
 import time
 
+from stt import llm_process
 from stt.coercion import coerce_float, coerce_int
 from stt.llm_translate import (
     DEFAULT_SYSTEM_PROMPT_TEMPLATE as _DEFAULT_LLM_SYSTEM_PROMPT,
@@ -20,7 +22,6 @@ from stt.llm_translate import (
     input_fits as _llm_input_fits,
     input_token_budget as _llm_input_budget,
     local_model_path as _llm_local_model_path,
-    resolve_gpu_layers as _llm_resolve_gpu_layers,
     resolve_prompt_style as _llm_prompt_style,
     retry_system_prompt as _llm_retry_prompt,
     uses_local_llm as _uses_local_llm,
@@ -103,7 +104,7 @@ def _translate_via_remote(text, source_lang, target_lang, endpoint,
 
 
 def local_llm_available():
-    """Whether the in-process GGUF runtime is installed."""
+    """Whether the GGUF runtime is installed."""
     ok = srv._llama_probe.available()
     report = srv._llama_probe.take_report()
     if report:
@@ -132,6 +133,10 @@ def llm_runtime_warning():
     if not _uses_local_llm(srv.config.get("live_translation", {})):
         return ""
     if local_llm_available() or not srv._llm_runtime_missing:
+        if srv._local_llm_loading:
+            return "The translation model is loading. Captions are translated as soon as it is ready."
+        if srv._local_llm_error and not is_local_llm_loaded():
+            return f"Captions are not being translated: {srv._local_llm_error}."
         return ""
     if srv._llm_passthrough_captions:
         return f"{srv._LLM_RUNTIME_MISSING} {srv._llm_passthrough_captions} caption(s) so far."
@@ -139,7 +144,7 @@ def llm_runtime_warning():
 
 
 def get_local_llm(llm_cfg_override=None):
-    """Singleton in-process GGUF model, or None if unavailable.
+    """The one GGUF model, in its own process (stt/llm_process.py), or None if unavailable.
 
     This is the provider that needs no server, no second installer and no extra port:
     one pip dependency and one model file, which is what makes LLM translation
@@ -164,67 +169,60 @@ def get_local_llm(llm_cfg_override=None):
     # silently reporting on a model the operator is no longer asking about.
     if srv._local_llm is not None and path and path != srv._local_llm_path:
         unload_local_llm()
-    if srv._local_llm is not None:
-        return srv._local_llm
+    llm = srv._local_llm  # one look: an unload may clear it at any moment
+    if llm is not None and llm.alive():
+        return llm
 
     if not path or not os.path.isfile(path):
         print(f"[LLM-LOCAL] model file not found ({path or 'unset'}); "
               "download it in the Model Manager")
-        srv._local_llm_failed = True
         srv._local_llm_error = f"model file not found: {os.path.basename(path) or 'unset'}"
-        return None
-
-    if srv._local_llm_failed:
-        # Remember a failed load. Retrying per caption turned one broken install into a
-        # storm of identical multi-second failures, each delaying the caption that then
-        # fell back anyway. Cleared by unload_local_llm() so a config fix can retry.
         return None
 
     with srv._local_llm_lock:
         if srv._local_llm is not None:
-            return srv._local_llm
+            if srv._local_llm.alive():
+                return srv._local_llm
+            _note_stopped_llm(srv._local_llm)
+        if time.monotonic() < srv._local_llm_retry_at:
+            return None
+        gpu_layers = llm_cfg.get("n_gpu_layers", "auto")
         try:
-            # Touch torch.cuda BEFORE importing llama_cpp. The CUDA build links against
-            # the CUDA runtime, which torch ships in site-packages/nvidia/ and only puts
-            # within reach once its CUDA support initialises. Importing llama_cpp first
-            # fails with "libcudart.so.12: cannot open shared object file" even though
-            # the library is present. The module-level `torch` is None until the lazy
-            # importer has run, and nothing else in this process has necessarily run it.
-            srv._lazy_import_ml_libraries()
-            has_gpu = bool(srv.torch.cuda.is_available()
-                           or (hasattr(srv.torch.backends, "mps") and srv.torch.backends.mps.is_available()))
-            from llama_cpp import Llama
-            n_gpu_layers = _llm_resolve_gpu_layers(llm_cfg.get("n_gpu_layers", "auto"), has_gpu)
-            print(f"[LLM-LOCAL] loading {os.path.basename(path)} "
-                  f"(n_gpu_layers={n_gpu_layers})...", flush=True)
-            srv._local_llm = Llama(
-                model_path=path,
-                n_ctx=coerce_int(llm_cfg.get("n_ctx"), 2048, lo=srv._LLM_MIN_N_CTX, hi=32768),
-                n_gpu_layers=n_gpu_layers,
-                verbose=False,
-            )
+            # On a Mac there is no NVIDIA tool to ask, and unknown is not a problem.
+            problem = llm_process.memory_problem(os.path.getsize(path), llm_process.free_gpu_mb(), gpu_layers)
+            if problem:
+                raise RuntimeError(problem)
+            print(f"[LLM-LOCAL] loading {os.path.basename(path)} (n_gpu_layers={gpu_layers})...", flush=True)
+            n_ctx = coerce_int(llm_cfg.get("n_ctx"), 2048, lo=srv._LLM_MIN_N_CTX, hi=32768)
+            srv._local_llm_loading = True
+            srv._local_llm = llm_process.LlmProcess(
+                llm_process.command(sys.executable, path, n_ctx, gpu_layers)).start()
             srv._local_llm_path = path
             srv._local_llm_error = ""
-            print(f"[LLM-LOCAL] loaded {os.path.basename(path)}")
+            print(f"[LLM-LOCAL] loaded {os.path.basename(path)} on {srv._local_llm.device}")
         except Exception as e:
             print(f"[LLM-LOCAL] load failed: {e}")
-            srv._local_llm_failed = True
-            srv._local_llm_error = f"{type(e).__name__}: {e}"
-            if "libcudart" in str(e) or "cudart64" in str(e):
-                # The CUDA build of llama-cpp-python links against the CUDA runtime,
-                # which torch already ships in site-packages/nvidia/. Importing torch
-                # first (as this module does long before any translation) normally
-                # makes it resolvable; seeing this means it did not.
-                print("[LLM-LOCAL] the CUDA runtime was not found. torch bundles it in "
-                      "site-packages/nvidia/cuda_runtime/lib — add that to "
-                      "LD_LIBRARY_PATH, or reinstall llama-cpp-python without CUDA "
-                      "to run on CPU.")
             srv._local_llm = None
+            srv._local_llm_error = str(e) or type(e).__name__
+            srv._local_llm_retry_at = time.monotonic() + llm_process.RETRY_SECONDS
+        finally:
+            srv._local_llm_loading = False
     return srv._local_llm
 
 
+def _note_stopped_llm(llm):
+    """The model's process ended by itself. The same model is started again, never another."""
+    wait = llm_process.retry_delay(time.monotonic() - llm.started)
+    llm.close()
+    srv._local_llm = None
+    srv._local_llm_retry_at = time.monotonic() + wait
+    srv._local_llm_error = "the translation model stopped unexpectedly and is being started again"
+    print(f"[LLM-LOCAL] the model stopped unexpectedly; starting it again{f' in {wait:.0f}s' if wait else ''}",
+          flush=True)
+
+
 def _llm_device_label():
-    """Where the in-process GGUF is running: 'metal', 'cuda', 'cpu', or None.
+    """Where the GGUF model is running: 'metal', 'cuda', 'cpu', or None.
 
     Reported so a paired machine records the device that actually translated. An
     endpoint provider returns None — the device belongs to the other machine and
@@ -233,23 +231,12 @@ def _llm_device_label():
     llm_cfg = srv.config.get("live_translation", {}).get("llm") or {}
     if (llm_cfg.get("provider") or "endpoint").strip().lower() != "local":
         return None
-    if srv._local_llm is None:
-        return None
-    try:
-        if _llm_resolve_gpu_layers(llm_cfg.get("n_gpu_layers", "auto"), True) == 0:
-            return "cpu"
-        srv._lazy_import_ml_libraries()
-        if srv.torch.cuda.is_available():
-            return "cuda"
-        if hasattr(srv.torch.backends, "mps") and srv.torch.backends.mps.is_available():
-            return "metal"
-    except Exception:
-        pass
-    return "cpu"
+    llm = srv._local_llm
+    return llm.device if llm is not None else None
 
 
 def _local_llm_state():
-    """What a support helper needs to see about the in-process LLM, with no caption in it."""
+    """What a support helper needs to see about the local LLM, with no caption in it."""
     llm_cfg = srv.config.get("live_translation", {}).get("llm") or {}
     local = (llm_cfg.get("provider") or "endpoint").strip().lower() == "local"
     if not local:
@@ -260,7 +247,7 @@ def _local_llm_state():
     return {
         "provider": "local",
         "model": llm_cfg.get("gguf_file") or os.path.basename(llm_cfg.get("gguf_path") or "") or None,
-        "loaded": srv._local_llm is not None,
+        "loaded": is_local_llm_loaded(),
         "device": _llm_device_label(),
         "passthrough_captions": srv._llm_passthrough_captions,
         "error": error or None,
@@ -268,26 +255,26 @@ def _local_llm_state():
 
 
 def unload_local_llm():
-    """Release the in-process model, and allow a later load to be retried."""
+    """End the model's process, and allow a later load to be retried."""
     with srv._local_llm_lock:
-        srv._local_llm_failed = False
+        srv._local_llm_retry_at = 0.0
         srv._local_llm_error = ""
         srv._local_llm_path = ""
         if srv._local_llm is not None:
+            srv._local_llm.close()
             srv._local_llm = None
-            import gc
-            gc.collect()
             print("[LLM-LOCAL] model unloaded")
 
 
 def is_local_llm_loaded():
-    """Whether the in-process GGUF currently holds weights.
+    """Whether the GGUF model is running and holds its weights.
 
     The counterpart to is_live_translation_model_loaded() for the other engine.
     Callers that free memory must ask both — asking only the NMT one is what let
     the GGUF survive every stop.
     """
-    return srv._local_llm is not None
+    llm = srv._local_llm
+    return llm is not None and llm.alive()
 
 
 def _llm_token_counter():
@@ -301,10 +288,7 @@ def _llm_token_counter():
     if llm is None:
         return None
 
-    def _count(s):
-        return len(llm.tokenize(s.encode("utf-8")))
-
-    return _count
+    return llm.count_tokens
 
 
 def _llm_budget_for(llm_cfg, system_prompt, max_tokens):
@@ -316,7 +300,7 @@ def _llm_budget_for(llm_cfg, system_prompt, max_tokens):
 
 def _translate_via_local_llm(text, system_prompt, max_tokens, llm_cfg_override=None,
                              raw_prompt=None):
-    """One caption through the in-process GGUF model. Returns raw text or None.
+    """One caption through the local GGUF model. Returns raw text or None.
 
     ``raw_prompt`` bypasses the chat template with a prompt rendered by the caller —
     the TranslateGemma path, whose format the OpenAI-style message shape cannot
@@ -450,13 +434,13 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
         A retry works by appending a note naming the broken rule to the system
         prompt. TranslateGemma has no system prompt to append to and does not read
         instructions, so a second identical call would spend a caption's latency to
-        get the same answer: it declines to the NMT model on the first rejection.
+        get the same answer: it declines on the first rejection.
         """
         if not (_llm_uses_system_prompt(style) and _llm_retry_enabled(llm_cfg)):
             return None
         return _llm_retry_prompt(system_prompt, reason)
 
-    # provider "local" runs the model in-process from a GGUF: no server, no extra
+    # provider "local" runs a GGUF model on this machine: no server, no extra
     # installer, no port — which is what makes this workable on a fresh install that
     # has no inference runtime of its own.
     if is_local:
@@ -464,14 +448,14 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
         # raises once the prompt exceeds n_ctx, which reaches the caller as a generic
         # failure; measuring first turns that into the same orderly decline every
         # other rejection takes. Only the local provider is checked — n_ctx sizes the
-        # Llama() we construct here, and says nothing about an endpoint model's window.
+        # model we start here, and says nothing about an endpoint model's window.
         # Live captions never come near this (p99.9 is 40 words, and the run-on valve
         # caps a row well before context can stack); it is n_ctx set low, a batch
         # segment, or a paired machine's payload that gets here.
         _budget, _counter = _llm_budget_for(llm_cfg, system_prompt, max_tokens)
         if not _llm_input_fits(text, _budget, counter=_counter):
             print(f"[LLM-TRANSLATE] input exceeds the {_budget}-token context budget "
-                  f"({len(text)} chars); using the NMT model")
+                  f"({len(text)} chars); showing the original text")
             return (None, None, "input exceeds context budget") if return_raw else None
         raw_prompt = (_llm_tg_prompt(text, source_lang, target_lang)
                       if style == _LLM_STYLE_TRANSLATEGEMMA else None)
@@ -486,7 +470,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 clean2, reason2 = _llm_check(raw2, text, target_lang)
                 if clean2 is not None:
                     return (clean2, raw2, None) if return_raw else clean2
-                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); using the NMT model")
+                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); showing the original text")
         return (clean, raw, None) if return_raw else clean
 
     endpoint = (llm_cfg.get("endpoint") or "").strip()
@@ -550,5 +534,5 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 clean2, reason2 = _llm_check(raw2, text, target_lang)
                 if clean2 is not None:
                     return (clean2, raw2, data2) if return_raw else clean2
-                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); using the NMT model")
+                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); showing the original text")
     return (clean, raw, data) if return_raw else clean

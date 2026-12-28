@@ -145,6 +145,15 @@ folder is all there is to remove. Everything is pinned by commit and checksum, t
 program code included, which is checked again at every start. In a session these models hear
 the audio once, so nothing that removes Whisper's repeats may be applied to their text.
 
+**The translation LLM has a process of its own too.** `srv._local_llm` is an
+`stt/llm_process.py:LlmProcess`, which answers the calls the llama-cpp-python object used to while
+the model lives in `stt/llm_sidecar.py`. In the server's own process a crash in that library took
+the captions down with it (SIGSEGV beside Whisper on CUDA). A process that stops is started again
+with the same model, at once if it had run for a minute, else 30 seconds later, and the reason is
+on the status page. It is refused before it loads when the card has too little free memory.
+`stt/optional_deps.py` picks the ready-made build of the library: CUDA with an NVIDIA card, Metal
+on a Mac, else CPU, and never a source build.
+
 **A recorded session can be edited, but only deliberately.** `stt/session_edit.py` backs
 the File Manager's Edit button (`/api/file-manager/db-rows` to read at full length,
 `/api/file-manager/db-edit` to write). It accepts exactly `text`, `translated_text`,

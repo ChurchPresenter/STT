@@ -9,6 +9,8 @@ stt/ was fully covered at the time; what broke was the wiring around it, so that
 is what these pin down.
 """
 
+import os
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -17,7 +19,9 @@ import pytest
 
 from conftest import extract_definitions
 from stt.model_disk import dir_has_weights, model_presence
-from stt import session_meta
+from stt import llm_process, session_meta
+from stt.coercion import coerce_int
+from stt.llm_translate import uses_local_llm
 from stt.session_meta import row_label_if_changed
 
 
@@ -45,144 +49,121 @@ class TestDeviceLabel:
     a wrong answer is written into a transcript.
     """
 
-    def _label(self, *, config, local_llm, torch=None, gpu_layers=lambda v, has: -1):
-        ns = extract_definitions(
-            "speech_to_text.py", ["_llm_device_label"],
-            extra_globals={
-                "config": config,
-                "_local_llm": local_llm,
-                "torch": torch,
-                "_lazy_import_ml_libraries": lambda: None,
-                "_llm_resolve_gpu_layers": gpu_layers,
-            })
+    def _label(self, *, config, local_llm):
+        ns = extract_definitions("speech_to_text.py", ["_llm_device_label"],
+                                 extra_globals={"config": config, "_local_llm": local_llm})
         return ns["_llm_device_label"]()
 
     CFG_LOCAL = {"live_translation": {"llm": {"provider": "local", "n_gpu_layers": "auto"}}}
 
-    def test_metal_when_mps_is_the_accelerator(self):
-        assert self._label(config=self.CFG_LOCAL, local_llm=object(),
-                           torch=_StubTorch(mps=True)) == "metal"
-
-    def test_cuda_when_cuda_is_present(self):
-        assert self._label(config=self.CFG_LOCAL, local_llm=object(),
-                           torch=_StubTorch(cuda=True)) == "cuda"
-
-    def test_cpu_when_no_layers_are_offloaded(self):
-        # n_gpu_layers 0 means CPU even on a machine that has a GPU.
-        assert self._label(config=self.CFG_LOCAL, local_llm=object(),
-                           torch=_StubTorch(cuda=True),
-                           gpu_layers=lambda v, has: 0) == "cpu"
+    def test_it_is_what_the_models_process_said(self):
+        assert self._label(config=self.CFG_LOCAL, local_llm=SimpleNamespace(device="metal")) == "metal"
 
     def test_none_until_the_model_is_loaded(self):
-        assert self._label(config=self.CFG_LOCAL, local_llm=None,
-                           torch=_StubTorch(mps=True)) is None
+        assert self._label(config=self.CFG_LOCAL, local_llm=None) is None
 
     def test_none_for_an_endpoint_provider(self):
         """The device belongs to the other machine; claiming one would be a guess."""
         cfg = {"live_translation": {"llm": {"provider": "endpoint"}}}
-        assert self._label(config=cfg, local_llm=object(), torch=_StubTorch(mps=True)) is None
+        assert self._label(config=cfg, local_llm=SimpleNamespace(device="metal")) is None
 
 
-class TestLocalLlmLoadPreconditions:
-    """get_local_llm's ordering contract.
+class FakeLlm:
+    """Stands in for LlmProcess: what get_local_llm does with one."""
 
-    Two shipped defects live here. It probes torch.cuda to decide n_gpu_layers,
-    but the module-level torch is None until the lazy importer runs — the first
-    attempt died with "'NoneType' object has no attribute 'cuda'". And the probe
-    must happen BEFORE llama_cpp is imported, because the CUDA build links
-    against a runtime that torch only puts within reach once it initialises;
-    importing llama_cpp first fails with "libcudart.so.12: cannot open shared
-    object file" even though the library is present.
-    """
+    made: list = []
+    fails = ""
+    said_while_loading = ""
+    ask = staticmethod(lambda: "")
 
-    def _run(self, *, torch_module, available=True, model_path_exists=False, calls=None):
-        calls = calls if calls is not None else []
-        state = {"torch": torch_module}
+    def __init__(self, argv):
+        self.argv, self.running, self.device, self.started = argv, True, "cuda", 0.0
+        FakeLlm.made.append(self)
 
-        def lazy_import():
-            calls.append("lazy_import")
-            # The real importer assigns the module global; emulate that.
-            ns["torch"] = _StubTorch(mps=True)
+    def start(self):
+        FakeLlm.said_while_loading = FakeLlm.ask()
+        if FakeLlm.fails:
+            raise llm_process.LlmStopped(FakeLlm.fails)
+        return self
 
+    def alive(self):
+        return self.running
+
+    def close(self):
+        self.running = False
+
+
+class TestTheLocalModelsProcess:
+    """Loaded once, started again when it stops, and never one that cannot fit."""
+
+    @pytest.fixture
+    def server(self, tmp_path, monkeypatch):
+        FakeLlm.made, FakeLlm.fails = [], ""
+        model = tmp_path / "m.gguf"
+        model.write_bytes(b"x")
+        self.now, self.free = [1000.0], [None]
+        monkeypatch.setattr(llm_process, "LlmProcess", FakeLlm)
+        monkeypatch.setattr(llm_process, "free_gpu_mb", lambda: self.free[0])
         ns = extract_definitions(
-            "speech_to_text.py", ["get_local_llm"],
+            "speech_to_text.py",
+            ["get_local_llm", "_note_stopped_llm", "unload_local_llm", "is_local_llm_loaded", "llm_runtime_warning"],
             extra_globals={
-                "config": {"live_translation": {"llm": {
-                    "provider": "local", "gguf_repo": "r/x", "gguf_file": "m.gguf",
-                    "n_gpu_layers": "auto"}}},
-                "_local_llm": None,
-                "_local_llm_path": "",
-                "_local_llm_failed": False,
-                "_local_llm_lock": __import__("threading").Lock(),
-                "local_llm_available": lambda: available,
-                "_lazy_import_ml_libraries": lazy_import,
-                "_llm_local_model_path": lambda d, r, f: "/nonexistent/m.gguf",
-                "_llm_resolve_gpu_layers": lambda v, has: -1,
-                "MODELS_DIR": "/models",
-                "unload_local_llm": lambda: None,
-                "torch": torch_module,
-                "os": __import__("os"),
-                # Counted where a caption actually asks for the model, so the number
-                # means "captions that went out untranslated" and not "times anything
-                # probed the runtime".
-                "_llm_passthrough_captions": 0,
-            })
-        ns.setdefault("torch", torch_module)
-        return ns["get_local_llm"](), calls, state
+                "config": {"live_translation": {"translation_method": "llm", "llm": {
+                    "provider": "local", "gguf_path": str(model)}}},
+                "_local_llm": None, "_local_llm_path": "", "_local_llm_retry_at": 0.0, "_local_llm_error": "",
+                "_local_llm_loading": False,
+                "_local_llm_lock": threading.Lock(), "local_llm_available": lambda: True, "MODELS_DIR": "/models",
+                "llm_process": llm_process, "os": os, "sys": sys, "_LLM_MIN_N_CTX": 1024, "coerce_int": coerce_int,
+                "time": SimpleNamespace(monotonic=lambda: self.now[0]), "_llm_passthrough_captions": 0,
+                "_llm_runtime_missing": False, "_uses_local_llm": uses_local_llm})
+        monkeypatch.setattr(FakeLlm, "ask", staticmethod(ns["llm_runtime_warning"]))
+        return ns
 
-    def test_missing_runtime_is_reported_not_raised(self):
-        """An absent llama-cpp-python degrades to the NMT model, like panns does."""
-        result, calls, _ = self._run(torch_module=None, available=False)
-        assert result is None
-        assert "lazy_import" not in calls, "must not do ML work when the runtime is absent"
+    def test_every_caption_uses_the_same_one(self, server):
+        first = server["get_local_llm"]()
+        assert first is not None and server["get_local_llm"]() is first
+        assert len(FakeLlm.made) == 1 and "2048" in first.argv
+        assert "is loading" in FakeLlm.said_while_loading
+        assert server["llm_runtime_warning"]() == ""
 
-    def test_a_missing_model_file_returns_none_rather_than_raising(self):
-        # Only the guard: the path check happens before the torch probe, so this
-        # does not exercise the ordering. That is pinned structurally below,
-        # because actually reaching the probe requires llama-cpp-python, which CI
-        # deliberately does not install.
-        result, _, _ = self._run(torch_module=None, available=True)
-        assert result is None
+    def test_one_that_stopped_after_a_while_is_started_again_at_once(self, server):
+        first = server["get_local_llm"]()
+        first.running = False
+        second = server["get_local_llm"]()
+        assert second is not first and second.argv == first.argv
+        assert server["llm_runtime_warning"]() == ""
 
-    def test_the_gpu_probe_is_ordered_against_both_shipped_failures(self):
-        """Source-level, because the runtime path needs llama-cpp-python.
+    def test_one_that_keeps_stopping_waits_and_says_so(self, server):
+        first = server["get_local_llm"]()
+        first.started, first.running = self.now[0] - 5, False
+        assert server["get_local_llm"]() is None
+        assert "stopped unexpectedly" in server["llm_runtime_warning"]()
+        assert len(FakeLlm.made) == 1
+        self.now[0] += llm_process.RETRY_SECONDS
+        assert server["get_local_llm"]() is not None
 
-        Two orderings must hold inside get_local_llm:
+    def test_a_failed_load_is_not_repeated_for_every_caption(self, server):
+        FakeLlm.fails = "RuntimeError: no room"
+        assert server["get_local_llm"]() is None and server["get_local_llm"]() is None
+        assert len(FakeLlm.made) == 1 and "no room" in server["llm_runtime_warning"]()
+        FakeLlm.fails = ""
+        server["unload_local_llm"]()  # what a changed setting does
+        assert server["get_local_llm"]() is not None
 
-        1. _lazy_import_ml_libraries() before any torch.* use — the module-level
-           torch is None until it runs, and the first attempt died on
-           "'NoneType' object has no attribute 'cuda'".
-        2. the torch probe before `from llama_cpp import Llama` — the CUDA build
-           links against a runtime torch only puts within reach once it
-           initialises, so importing llama_cpp first fails with
-           "libcudart.so.12: cannot open shared object file".
-        """
-        import ast
+    def test_a_card_that_is_too_full_is_said_before_loading(self, server):
+        self.free[0] = 100
+        assert server["get_local_llm"]() is None
+        assert FakeLlm.made == [] and "free graphics card memory" in server["_local_llm_error"]
 
-        src = server_source()
-        func = next(n for n in ast.parse(src).body
-                    if isinstance(n, ast.FunctionDef) and n.name == "get_local_llm")
+    def test_unloading_ends_the_process(self, server):
+        llm = server["get_local_llm"]()
+        assert server["is_local_llm_loaded"]() is True
+        server["unload_local_llm"]()
+        assert not llm.running and server["is_local_llm_loaded"]() is False
 
-        # Node positions, not text: the explanation of this very ordering is a
-        # comment above the code and would match any textual search.
-        lazy = torch_use = llama_import = None
-        for node in ast.walk(func):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id == "_lazy_import_ml_libraries" and lazy is None):
-                lazy = node.lineno
-            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-                    and node.value.id == "torch" and torch_use is None):
-                torch_use = node.lineno
-            if (isinstance(node, ast.ImportFrom) and node.module == "llama_cpp"
-                    and llama_import is None):
-                llama_import = node.lineno
-
-        assert lazy is not None, "the lazy ML importer must be called before probing torch"
-        assert torch_use is not None and llama_import is not None
-        assert lazy <= torch_use, "torch is None until the lazy importer has run"
-        assert torch_use < llama_import, (
-            "the CUDA runtime is only resolvable after torch initialises; "
-            "importing llama_cpp first fails with libcudart.so.12 not found")
+    def test_a_missing_file_is_reported_not_raised(self, server):
+        server["config"]["live_translation"]["llm"]["gguf_path"] = "/nonexistent/m.gguf"
+        assert server["get_local_llm"]() is None and "not found" in server["_local_llm_error"]
 
 
 class TestTranslateTextEngineSelection:
@@ -737,7 +718,7 @@ class TestPassthroughAccounting:
     """What the operator is told when the runtime the config asks for is gone.
 
     The incident: a rebuilt venv dropped llama-cpp-python mid-service, get_local_llm
-    returned None for every caption, fallback="skip" sent the source text out with HTTP
+    returned None for every caption, the source text went out with HTTP
     200, and the only trace was one identical log line per caption. The count is what
     turns that into a number someone can act on, so it has to count captions — not the
     probes the status poll makes every five seconds.
@@ -751,12 +732,10 @@ class TestPassthroughAccounting:
                     "provider": "local", "gguf_repo": "r/x", "gguf_file": "m.gguf"}}},
                 "_local_llm": None,
                 "_local_llm_path": "",
-                "_local_llm_failed": False,
+                "_local_llm_retry_at": 0.0,
                 "_local_llm_lock": threading.Lock(),
                 "local_llm_available": lambda: available,
-                "_lazy_import_ml_libraries": lambda: None,
                 "_llm_local_model_path": lambda d, r, f: "/nonexistent/m.gguf",
-                "_llm_resolve_gpu_layers": lambda v, has: -1,
                 "MODELS_DIR": "/models",
                 "unload_local_llm": lambda: None,
                 "torch": None,

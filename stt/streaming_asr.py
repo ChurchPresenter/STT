@@ -17,7 +17,14 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from stt.early_release import is_complete_sentence
 
-DEFAULT_MAX_WORDS = 40
+DEFAULT_MAX_WORDS = 28
+#: Translation starts when a caption closes. From this many words, or seconds, a sentence that is
+#: still going is closed at the next comma or pause, which leaves the translator a whole clause.
+LONG_WORDS = 14
+LONG_SECONDS = 8.0
+#: Silence between two words that counts as a pause, and the fewest words worth a caption.
+PAUSE_SECONDS = 0.6
+MIN_CLAUSE_WORDS = 6
 _CLAUSE_ENDS = (",", ";", ":", "\u2014")
 
 
@@ -74,6 +81,9 @@ class SentenceAssembler:
                 self._words = []
             if not self._words and not any(c.isalnum() for c in word.text):
                 continue
+            if self._clause_is_over(word):
+                done.append(self._words)
+                self._words = []
             self._words.append(word)
             if len(join_words(self._words).split()) > self.max_words:
                 cut = self._run_on_cut()
@@ -84,6 +94,16 @@ class SentenceAssembler:
             done.append(self._words)
             self._words = []
         return done
+
+    def _clause_is_over(self, word: StreamWord) -> bool:
+        """Whether a long sentence can be closed before ``word``."""
+        if not self._words or not word.text[:1].isspace():
+            return False
+        said = join_words(self._words)
+        count = len(said.split())
+        if count < MIN_CLAUSE_WORDS or (count < LONG_WORDS and word.start - self._words[0].start < LONG_SECONDS):
+            return False
+        return said.endswith(_CLAUSE_ENDS) or word.start - self._words[-1].end >= PAUSE_SECONDS
 
     def _run_on_cut(self) -> int:
         """Where to break a sentence that will not end: its last clause, else a word."""
@@ -154,7 +174,7 @@ class StreamingLiveTranscriber:
         """Captions finished since the last call, and the sentence still being spoken."""
         with self._lock:
             incoming, self._incoming = self._incoming, []
-        done = [_segment(words) for words in self._assembler.add(incoming) if join_words(words)]
+        done = [{**_segment(words), "closed": True} for words in self._assembler.add(incoming) if join_words(words)]
         current = self._assembler.current
         if current:
             self.timestamp_offset = current[0].start

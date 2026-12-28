@@ -72,7 +72,7 @@ class OptionalDep(NamedTuple):
 
 
 def _wants_local_llm(config: Mapping[str, Any]) -> bool:
-    """True when captions are meant to be translated by an in-process GGUF here.
+    """True when captions are meant to be translated by a GGUF model here.
 
     Delegates to the one definition of that question rather than re-reading
     provider == "local" — llm_translate.uses_local_llm documents what drifted the
@@ -81,19 +81,16 @@ def _wants_local_llm(config: Mapping[str, Any]) -> bool:
     return uses_local_llm(config.get("live_translation") or {})
 
 
-# PyPI publishes no Windows wheel for llama-cpp-python, so uv/pip fall back to compiling
-# the sdist, which fails on any machine without Visual Studio Build Tools (CMake: "nmake
-# ... no such file", CMAKE_C_COMPILER not set). The project's own prebuilt CPU wheel index
-# needs no compiler; --only-binary makes a miss fail fast instead of starting a build.
-LLAMA_CPP_WINDOWS_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
-
-
-# With an NVIDIA GPU the same index family has a CUDA build, and it is the one worth having:
-# an 8B model on a CPU cannot keep up with live captions. It is 0.3.4 — the newest prebuilt
-# Windows CUDA wheel there is — and carries cubins for sm_50 through sm_90, Pascal included
-# (checked against the 0.3.4 cu124 wheel by reading its fatbinary). It links the CUDA 12
-# runtime that torch ships, which the server loads first (see get_local_llm).
-LLAMA_CPP_WINDOWS_CUDA_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cu124"
+# PyPI publishes only the source of llama-cpp-python, which needs a compiler: it fails on most
+# Windows machines, and on Linux it builds a version that cannot use the graphics card. The
+# project's own indexes have ready-made builds; --only-binary makes a miss fail at once instead
+# of starting a build. uv takes the package from the extra index whenever it is there.
+LLAMA_CPP_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
+LLAMA_CPP_METAL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/metal"
+# Links the CUDA 12 runtime torch ships, which stt/llm_sidecar.py loads first. A 2 GB download.
+LLAMA_CPP_CUDA_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cu124"
+#: Room the CUDA build needs while it is downloaded and unpacked.
+LLAMA_CPP_CUDA_BYTES = 7 * 10**9
 
 
 def has_nvidia_gpu() -> bool:
@@ -110,18 +107,13 @@ def has_nvidia_gpu() -> bool:
 
 
 def _llama_cpp_args(platform: str, nvidia: Optional[bool] = None) -> List[str]:
-    if not platform.startswith("win"):
-        return []
-    if nvidia is None:
-        nvidia = has_nvidia_gpu()
-    index = LLAMA_CPP_WINDOWS_CUDA_INDEX if nvidia else LLAMA_CPP_WINDOWS_INDEX
+    if platform == "darwin":
+        index = LLAMA_CPP_METAL_INDEX
+    else:
+        index = LLAMA_CPP_CUDA_INDEX if (has_nvidia_gpu() if nvidia is None else nvidia) else LLAMA_CPP_INDEX
     return ["--only-binary", "llama-cpp-python", "--extra-index-url", index]
 
 
-# The plain PyPI wheel is the right thing to install unattended on every platform:
-# it is CPU-only except on macOS ARM, where it already includes Metal, and a caption
-# is short enough for CPU to be viable (measured p50 19 output tokens). A CUDA build
-# needs a specific extra index and is the installer's business, not a restart's.
 OPTIONAL_DEPS: Sequence[OptionalDep] = (
     OptionalDep(
         module="llama_cpp",
@@ -131,7 +123,7 @@ OPTIONAL_DEPS: Sequence[OptionalDep] = (
         extra_args=_llama_cpp_args,
         # An unsupported instruction (Windows 0xc000001d) is not hit at import: the
         # wheel imports fine and dies in llama_backend_init, which is the first thing
-        # Llama() calls. Observed on a Ryzen 5 5600 with a prebuilt Windows wheel.
+        # the model calls. Observed on a Ryzen 5 5600 with a prebuilt Windows wheel.
         probe="m.llama_backend_init()",
     ),
 )
@@ -342,7 +334,7 @@ def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
         return False, [f"{type(e).__name__}: {e}"]
 
 
-def module_loads(module: str, python_bin: str, timeout: int = 180) -> Tuple[bool, str]:
+def module_loads(module: str, python_bin: str, timeout: int = 180, needs_gpu: bool = False) -> Tuple[bool, str]:
     """Whether *python_bin* can actually import *module*, asked in a child process.
 
     :func:`module_installed` only finds the package on disk. A native build that needs a
@@ -350,12 +342,14 @@ def module_loads(module: str, python_bin: str, timeout: int = 180) -> Tuple[bool
     0xc000001d), so "installed" has to mean "loads" — and for a package with a ``probe``,
     "its first native call survives". Done in a subprocess because that
     failure can take the interpreter with it. torch is imported first, as the server does,
-    so a CUDA build finds the runtime DLLs torch ships.
+    so a CUDA build finds the runtime DLLs torch ships. ``needs_gpu``: a llama_cpp that cannot
+    use the graphics card is the wrong build for this machine.
     """
     dep = next((d for d in OPTIONAL_DEPS if d.module == module), None)
     code = ("try:\n import torch\nexcept Exception:\n pass\n"
             "import importlib, sys\nm = importlib.import_module(sys.argv[1])\n"
-            + ((dep.probe + "\n") if dep and dep.probe else ""))
+            + ((dep.probe + "\n") if dep and dep.probe else "")
+            + ("assert m.llama_supports_gpu_offload(), 'built without graphics card support'\n" if needs_gpu else ""))
     try:
         r = subprocess.run([python_bin, "-c", code, module], capture_output=True, text=True,
                            timeout=timeout, creationflags=_CREATE_NO_WINDOW, check=False)
@@ -387,8 +381,9 @@ def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -
     if not python_bin:
         return False, "No .venv found to install into."
     broken = False
+    nvidia = module == "llama_cpp" and has_nvidia_gpu()
     if module_installed(module):
-        loads, why = module_loads(module, python_bin)
+        loads, why = module_loads(module, python_bin, needs_gpu=nvidia)
         if loads:
             return True, f"{dep.spec} is already installed."
         broken = True  # present but unusable: replace it rather than report it healthy
@@ -396,10 +391,13 @@ def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -
     if not uv:
         return False, "uv was not found. Install manually: " + " ".join(
             install_command("uv", python_bin, dep.spec, dep.extra_args(sys.platform)))
+    if nvidia and shutil.disk_usage(repo_dir).free < LLAMA_CPP_CUDA_BYTES:
+        return False, (f"The version for NVIDIA cards needs {LLAMA_CPP_CUDA_BYTES / 10**9:.0f} GB of free disk space "
+                       "while it installs.")
     ok, detail = _run_install(uv, python_bin, dep, repo_dir, timeout, reinstall=broken)
     if not ok:
         return False, detail[-1] if detail else "unknown error"
-    loads, why = module_loads(module, python_bin)
+    loads, why = module_loads(module, python_bin, needs_gpu=nvidia)
     if not loads:
         return False, f"{dep.spec} installed but does not load on this machine: {why}"
     importlib.invalidate_caches()
@@ -470,7 +468,7 @@ def ensure(repo_dir: str,
         else:
             failed.add(dep.spec)
             echo(f"[DEPS] Could not install {dep.spec}: {detail[-1] if detail else 'unknown error'}")
-            echo(f"[DEPS] Starting without it — {dep.setting} will fall back. "
+            echo(f"[DEPS] Starting without it — {dep.setting} will not work. "
                  f"To retry manually: {manual}")
 
     try:

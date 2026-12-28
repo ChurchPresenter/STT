@@ -1184,9 +1184,10 @@ _session_caches = SessionTracker()
 # by target language and unit-tested.
 
 
-_local_llm = None
+_local_llm = None           # stt.llm_process.LlmProcess
 _local_llm_path = ""        # file the resident model was loaded from
-_local_llm_failed = False   # a load that failed once; do not retry per caption
+_local_llm_loading = False  # its process is starting; captions wait for it
+_local_llm_retry_at = 0.0   # time.monotonic() before which a failed model is not started again
 _local_llm_error = ""       # why: the one-time line a console loses, kept for status/support
 _local_llm_lock = threading.Lock()
 

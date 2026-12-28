@@ -79,21 +79,11 @@ sentry-sdk[flask]>=2.0,<3
 # because it is a large build and most installs will not use it; the "endpoint"
 # provider needs nothing extra and talks to any OpenAI-compatible server.
 #
-#   pip install llama-cpp-python
-#
-# The PyPI wheel is CPU-only on Linux and has Metal on macOS ARM, which works and is
-# the safe default (a caption is short — measured p50 19 output tokens). Windows is
-# different: PyPI has NO Windows wheel, so a plain pip install compiles from source and
-# fails without Visual Studio Build Tools ("nmake ... no such file", CMAKE_C_COMPILER
-# not set). Model Manager > LLM Translation Models has a Download & install button
-# that installs the prebuilt wheel (the CUDA 12.4 build when there is an NVIDIA GPU,
-# otherwise CPU), as does the startup check when the config asks for a local GGUF.
-# By hand:
 #   pip install llama-cpp-python --only-binary=:all: \
-#     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
-# For acceleration:
-#   macOS ARM  — the PyPI wheel already includes Metal
-#   CUDA       — needs a matching prebuilt wheel, the same pattern as torch above:
-#                pip install llama-cpp-python \
-#                  --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/<cuda>
+#     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/<build>
+#
+# <build> is cu124 with an NVIDIA card, metal on a Mac, otherwise cpu. PyPI itself has only the
+# source, which needs a compiler and builds without graphics card support. The Model Manager
+# installs the right one with the first LLM download, as does the startup check when the config
+# asks for a local GGUF.
 # llama-cpp-python>=0.3.0

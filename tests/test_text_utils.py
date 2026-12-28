@@ -457,3 +457,9 @@ class TestLoneCreditWord:
 
     def test_filter_disabled_means_no_phrases_and_no_match(self):
         assert not is_whisper_hallucination("Субтитры", [])
+
+
+def test_clauses_closed_on_purpose_stay_apart():
+    from stt.text_utils import split_closed_parts
+    assert split_closed_parts(["a long clause,", "and the rest. Next."]) == (["a long clause,", "and the rest.", "Next."], "")
+    assert split_closed_parts(["it went on,"], "Held back and") == (["Held back and it went on,"], "")

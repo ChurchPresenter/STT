@@ -17,6 +17,7 @@ from stt.text_utils import (
     is_fuzzy_duplicate,
     remove_overlapping_prefix,
     scope_whisper_translation,
+    split_closed_parts,
     split_into_sentences,
 )
 
@@ -231,7 +232,10 @@ def store_completed_sentences(worker, run):
                         segment_confidence = run.pending_remainder_meta[2]
 
             # Split into sentences
-            sentences, remainder = split_into_sentences(batch_text)
+            if all(s.get("closed") for s in run.result['completed_segments']):
+                sentences, remainder = split_closed_parts(batch_parts, run.pending_remainder)
+            else:
+                sentences, remainder = split_into_sentences(batch_text)
 
             if run.pending_buffer_enabled:
                 # Hold the incomplete remainder for the next capture
