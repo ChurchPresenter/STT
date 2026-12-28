@@ -24,7 +24,7 @@
             key.style.background = `var(${colour})`;
             label.append(key, " " + name);
             value.textContent = latText(k);
-            sub.textContent = k ? `slowest 1 in 10: ${k.p90.toFixed(1)} s · ${k.on_screen ? "to on screen" : "to sent, no page is open"}` : "";
+            sub.textContent = k ? `slowest 1 in 10: ${k.p90.toFixed(1)} s · ${k.on_screen ? "until on screen" : "until sent, no page is open"}` : "";
             box.append(label, value, sub);
             return box;
         }));

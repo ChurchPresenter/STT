@@ -61,7 +61,10 @@ def register(app: Any, host: Host) -> None:
                 continue
             del figures["points"]
             figures["session"] = os.path.splitext(os.path.basename(path))[0]
-            figures["speech_model"] = read_session_meta(path).get("asr.model", "")
+            meta = read_session_meta(path)
+            figures["speech_model"] = meta.get("asr.model", "")
+            if figures["translation"]:
+                figures["translation_model"] = figures["translation_model"] or meta.get("mt.model", "")
             found.append(figures)
             if len(found) == SESSIONS:
                 break
