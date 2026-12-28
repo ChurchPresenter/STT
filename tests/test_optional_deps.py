@@ -475,3 +475,31 @@ def test_module_loads_runs_the_probe_after_the_import(monkeypatch):
     assert "llama_backend_init" in seen["code"]
     od.module_loads("nonexistent_mod", "python")
     assert "llama_backend_init" not in seen["code"]
+
+
+def test_a_file_installed_several_times_is_kept_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(od, "_LARGE_FILE", 5)
+    info = tmp_path / "llama_cpp_python-0.3.37.dist-info"
+    info.mkdir()
+    rows = [("a/big.so", "same", b"123456"), ("b/big.so", "same", b"123456"), ("b/other.so", "else", b"654321"),
+            ("a/small", "tiny", b"1"), ("b/small", "tiny", b"1")]
+    for name, _digest, data in rows:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(data)
+    lines = [f"{n},sha256={d},{len(b)}" for n, d, b in rows] + ["gone.so,sha256=same,6", "x/RECORD,,"]
+    (info / "RECORD").write_text("\n".join(lines))
+    assert od.store_once(str(tmp_path), "llama-cpp-python") == 6
+    assert os.path.samefile(tmp_path / "a/big.so", tmp_path / "b/big.so")
+    assert (tmp_path / "b/other.so").read_bytes() == b"654321"
+    assert not os.path.samefile(tmp_path / "a/small", tmp_path / "b/small")
+    assert od.store_once(str(tmp_path), "llama-cpp-python") == 0
+
+
+def test_the_nvidia_build_is_not_started_without_the_room_for_it(tmp_path, monkeypatch):
+    runs = []
+    _fake_installed_dep(monkeypatch, tmp_path, [], runs)
+    monkeypatch.setattr(od, "module_installed", lambda name: False)
+    monkeypatch.setattr(od, "has_nvidia_gpu", lambda: True)
+    monkeypatch.setattr(od.shutil, "disk_usage", lambda path: type("D", (), {"free": 10**9})())
+    ok, message = od.install_module("llama_cpp", str(tmp_path))
+    assert not ok and "free disk space" in message and runs == []

@@ -28,6 +28,8 @@ only part that touches the filesystem or runs uv.
 from __future__ import annotations
 
 import argparse
+import csv
+import glob
 import importlib.util
 import json
 import os
@@ -36,7 +38,7 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import (Any, Callable, List, Mapping, NamedTuple, Optional, Sequence, Set,
+from typing import (Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set,
                     Tuple)
 
 from stt import owner_exec as _owner_exec
@@ -50,6 +52,8 @@ _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # never hold a restart open forever — a late server is recoverable, a hung one
 # during a service is not.
 DEFAULT_TIMEOUT = 900
+#: Asked for by a person who can see it working: 2 GB over a slow line takes a while.
+REQUESTED_TIMEOUT = 3600
 
 # Specs that failed to install are recorded here so the next restart does not pay
 # for the same failing build again. Inside .venv so it dies with the venv it
@@ -89,8 +93,10 @@ LLAMA_CPP_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
 LLAMA_CPP_METAL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/metal"
 # Links the CUDA 12 runtime torch ships, which stt/llm_sidecar.py loads first. A 2 GB download.
 LLAMA_CPP_CUDA_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/cu124"
-#: Room the CUDA build needs while it is downloaded and unpacked.
-LLAMA_CPP_CUDA_BYTES = 7 * 10**9
+#: Room the CUDA build needs while it installs. It keeps about 2.2 GB of it: see store_once.
+LLAMA_CPP_CUDA_BYTES = 10 * 10**9
+#: Smaller files are not worth storing once.
+_LARGE_FILE = 10 * 2**20
 
 
 def has_nvidia_gpu() -> bool:
@@ -310,6 +316,40 @@ def _package_name(spec: str) -> str:
     return re.split(r"[<>=!~\[;\s]", spec, maxsplit=1)[0]
 
 
+def site_packages_dirs(repo_dir: str) -> List[str]:
+    venv = os.path.join(repo_dir, ".venv")
+    return (glob.glob(os.path.join(venv, "lib", "python*", "site-packages"))
+            or glob.glob(os.path.join(venv, "Lib", "site-packages")))
+
+
+def store_once(site_packages: str, package: str) -> int:
+    """Keep one copy of each large file *package* installed several times. Returns bytes freed.
+
+    The CUDA build of llama-cpp-python for Linux carries the same 1.1 GB library six times. The
+    copies become hard links to one file, so every path still works and uninstalling still does.
+    """
+    freed = 0
+    first: Dict[str, str] = {}
+    for record in glob.glob(os.path.join(site_packages, package.replace("-", "_") + "-*.dist-info", "RECORD")):
+        with open(record, encoding="utf-8", newline="") as f:
+            rows = [row for row in csv.reader(f) if len(row) == 3 and row[1] and row[2]]
+        for name, digest, size in rows:
+            path = os.path.join(site_packages, name)
+            if int(size) < _LARGE_FILE or not os.path.isfile(path) or os.path.getsize(path) != int(size):
+                continue
+            kept = first.setdefault(digest, path)
+            if os.path.samefile(kept, path):
+                continue
+            link = path + ".link"
+            try:
+                os.link(kept, link)
+                os.replace(link, path)
+                freed += int(size)
+            except OSError:  # a disk without hard links keeps its copies
+                return freed
+    return freed
+
+
 def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
                  timeout: int, reinstall: bool = False) -> Tuple[bool, List[str]]:
     """Run the uv install for *dep*; returns (ok, last output lines). Never raises.
@@ -320,6 +360,10 @@ def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
     args = dep.extra_args(sys.platform)
     if reinstall:
         args = [*args, "--reinstall-package", _package_name(dep.spec)]
+    # A cache of its own, on the same disk and thrown away: uv's shared one would keep every
+    # copy of a multi-gigabyte build, and a temporary folder may be held in memory.
+    cache = os.path.join(repo_dir, ".venv", ".optional-dep-cache")
+    args = [*args, "--cache-dir", cache]
     try:
         # As the checkout's owner when the server runs as root: stt/owner_exec.
         r = _owner_exec.run(install_command(uv, python_bin, dep.spec, args),
@@ -327,11 +371,16 @@ def _run_install(uv: str, python_bin: str, dep: OptionalDep, repo_dir: str,
                             cwd=repo_dir, capture_output=True, text=True,
                             timeout=timeout, check=False,
                             creationflags=_CREATE_NO_WINDOW)
+        if r.returncode == 0:
+            for folder in site_packages_dirs(repo_dir):
+                store_once(folder, _package_name(dep.spec))
         return r.returncode == 0, (r.stderr or r.stdout or "").strip().splitlines()
     except subprocess.TimeoutExpired:
         return False, [f"timed out after {timeout}s"]
     except Exception as e:  # noqa: BLE001 - never let this stop the server starting
         return False, [f"{type(e).__name__}: {e}"]
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
 
 
 def module_loads(module: str, python_bin: str, timeout: int = 180, needs_gpu: bool = False) -> Tuple[bool, str]:
@@ -363,7 +412,7 @@ def module_loads(module: str, python_bin: str, timeout: int = 180, needs_gpu: bo
     return False, lines[-1] if lines else f"exit code {r.returncode}"
 
 
-def install_module(module: str, repo_dir: str, timeout: int = DEFAULT_TIMEOUT) -> Tuple[bool, str]:
+def install_module(module: str, repo_dir: str, timeout: int = REQUESTED_TIMEOUT) -> Tuple[bool, str]:
     """Install the optional dep providing *module* on request (a Download & install button).
 
     Unlike :func:`ensure` this is asked for by a person, so it ignores the skip marker
