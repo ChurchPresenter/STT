@@ -11,11 +11,11 @@ import os
 import textwrap
 
 import pytest
+from server_source import server_source
 
 from stt import demo_guard
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MONOLITH = os.path.join(ROOT, "speech_to_text.py")
 
 
 def audit(source, expected=("target",)):
@@ -154,8 +154,7 @@ def test_every_named_choke_point_is_checked():
 
 @pytest.fixture(scope="module")
 def monolith():
-    with open(MONOLITH, encoding="utf-8") as handle:
-        return handle.read()
+    return server_source()
 
 
 def test_the_demo_cannot_reach_the_network_through_any_known_door(monolith):

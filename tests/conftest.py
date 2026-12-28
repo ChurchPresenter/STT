@@ -2,8 +2,9 @@
 
 speech_to_text.py loads ML libraries, creates the Flask app, and starts
 background threads at import time, so it cannot be imported in tests.
-Instead, tests extract individual top-level functions/classes from its AST
-and exec them against a stub global namespace. stt/watchdog.py imports cleanly
+Instead, tests extract individual top-level functions/classes from its AST,
+or from its parts in stt/server (see server_source.py), and exec them against a
+stub global namespace. stt/watchdog.py imports cleanly
 and is tested as a normal module.
 """
 
@@ -13,6 +14,8 @@ import shutil
 import threading
 import time
 from pathlib import Path
+
+from server_source import server_source
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -24,7 +27,7 @@ def extract_definitions(source_file, names, extra_globals=None):
     Extracted functions keep their source line behavior (local imports etc.)
     but resolve module globals from the stub namespace, which tests control.
     """
-    src = (REPO / source_file).read_text(encoding="utf-8")
+    src = server_source() if source_file == "speech_to_text.py" else (REPO / source_file).read_text(encoding="utf-8")
     tree = ast.parse(src)
     found = {}
     for node in tree.body:

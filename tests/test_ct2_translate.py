@@ -1,9 +1,9 @@
 """CTranslate2 translation-backend helpers (stt/ct2_translate.py)."""
 
-import pathlib
 import math
 import os
 
+from server_source import server_source
 from stt.ct2_translate import (
     ct2_model_dir,
     decode_ct2_tokens,
@@ -152,7 +152,7 @@ class TestManifestCheckSkipsTheConversionPath:
         """The monolith cannot be imported, so assert the shape that matters."""
         import re
 
-        source = pathlib.Path("speech_to_text.py").read_text(encoding="utf-8")
+        source = server_source()
         # Anywhere inside that block: lines between must be indented deeper
         # than the `if` (8 spaces), so the check cannot escape the guard.
         guarded = re.search(

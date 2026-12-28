@@ -14,9 +14,9 @@ import os
 import re
 
 import pytest
+from server_source import server_source
 
 DOC = "docs/control-endpoints.md"
-SOURCE = "speech_to_text.py"
 
 # Paths mentioned in the page, in the two forms it writes them: as a bare route in a
 # sentence and inside a copy-paste URL.
@@ -32,8 +32,7 @@ def documented():
 
 @pytest.fixture(scope="module")
 def registered():
-    with open(SOURCE, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read())
+    tree = ast.parse(server_source())
     routes = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef):
@@ -71,8 +70,7 @@ def test_the_control_link_is_documented(documented):
 def test_the_documented_parameters_are_the_ones_read(documented):
     """A parameter table nobody checks drifts from the handler within one refactor."""
     text, _ = documented
-    with open(SOURCE, encoding="utf-8") as handle:
-        source = handle.read()
+    source = server_source()
     table = text.split("| Parameter | Meaning |", 1)[1].split("\n\n", 1)[0]
     named = {row.split("|")[1].strip().strip("`")
              for row in table.splitlines() if row.startswith("| `")}

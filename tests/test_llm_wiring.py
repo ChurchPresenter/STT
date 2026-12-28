@@ -11,6 +11,7 @@ is what these pin down.
 
 import threading
 
+from server_source import server_source
 import pytest
 
 from conftest import extract_definitions
@@ -156,9 +157,8 @@ class TestLocalLlmLoadPreconditions:
            "libcudart.so.12: cannot open shared object file".
         """
         import ast
-        from pathlib import Path
 
-        src = (Path(__file__).resolve().parent.parent / "speech_to_text.py").read_text(encoding="utf-8")
+        src = server_source()
         func = next(n for n in ast.parse(src).body
                     if isinstance(n, ast.FunctionDef) and n.name == "get_local_llm")
 

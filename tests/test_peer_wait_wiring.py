@@ -6,6 +6,7 @@ ask the server, and what a heartbeat reply carries.
 
 from __future__ import annotations
 
+from server_source import server_source
 import pytest
 
 from conftest import extract_definitions
@@ -114,7 +115,7 @@ def test_the_heartbeat_reply_carries_the_load():
 @pytest.mark.parametrize("name", ["translate_remote", "summarize_remote"])
 def test_both_peer_routes_count_as_work(name):
     import re
-    source = open("speech_to_text.py", encoding="utf-8").read()
+    source = server_source()
     assert re.search(r"@_tracks_peer_work\ndef %s\(" % name, source), \
         "%s must be counted, or a busy server looks idle" % name
 

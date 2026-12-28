@@ -15,12 +15,13 @@ fresh one.
 import ast
 from pathlib import Path
 
+from server_source import server_source
 import pytest
 
 from conftest import extract_definitions
 
 REPO = Path(__file__).resolve().parent.parent
-SRC = (REPO / "speech_to_text.py").read_text(encoding="utf-8")
+SRC = server_source()
 
 
 def _current_session_meta(*, global_config, session_config, state=None):

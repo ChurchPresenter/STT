@@ -11,6 +11,7 @@ that one machine cannot register as two installs.
 
 import threading
 
+from server_source import server_source
 import pytest
 
 from conftest import extract_definitions
@@ -285,8 +286,7 @@ class TestEveryStartPathPings:
     """
 
     import pathlib
-    SOURCE = (pathlib.Path(__file__).resolve().parent.parent / "speech_to_text.py").read_text(
-        encoding="utf-8")
+    SOURCE = server_source()
 
     def _block_after(self, marker, lines=25):
         """The lines following a start command, where the ping belongs.

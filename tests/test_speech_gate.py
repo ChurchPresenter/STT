@@ -1,13 +1,12 @@
 """The voice detector must not remember the whole service (stt/speech_gate.py)."""
 import ast
 from contextlib import contextmanager
-from pathlib import Path
 
+from server_source import server_source
 import pytest
 
 from stt.speech_gate import without_history
 
-MONOLITH = Path(__file__).resolve().parent.parent / "speech_to_text.py"
 
 
 def test_every_call_runs_with_history_off_and_restores_it():
@@ -38,7 +37,7 @@ def test_every_call_runs_with_history_off_and_restores_it():
 
 
 def test_the_server_never_uses_the_detector_bare():
-    tree = ast.parse(MONOLITH.read_text(encoding="utf-8"))
+    tree = ast.parse(server_source())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     name = lambda n: getattr(n.func, "attr", getattr(n.func, "id", ""))  # noqa: E731
     loads = {id(n) for n in calls if name(n) == "load_silero_vad"}

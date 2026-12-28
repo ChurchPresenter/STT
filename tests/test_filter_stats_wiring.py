@@ -3,7 +3,9 @@
 import re
 from pathlib import Path
 
-SRC = (Path(__file__).resolve().parent.parent / "speech_to_text.py").read_text(encoding="utf-8")
+from server_source import server_source
+
+SRC = server_source()
 
 
 def _calls():

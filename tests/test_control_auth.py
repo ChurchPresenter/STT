@@ -7,6 +7,7 @@ which a drive-by page cannot know, and a button configured once by the person wh
 machine has forever.
 """
 
+from server_source import server_source
 from stt.control_auth import KEY_PARAM, allowed, refuse_reason
 
 TOKEN = "s3cret-token"
@@ -58,8 +59,7 @@ class TestPostIsUnchanged:
 
 def test_the_control_route_checks_who_a_post_comes_from():
     """The route is the POST's own gate, so it has to look before calling it a POST."""
-    from pathlib import Path
-    source = (Path(__file__).resolve().parent.parent / "speech_to_text.py").read_text(encoding="utf-8")
+    source = server_source()
     start = source.index('@app.route("/api/control/phase-mark"')
     route = source[start:source.index("\n@app.route(", start + 1)]
     assert 'method="POST" if request.method == "POST" and check_ip_whitelist() else "GET"' in route

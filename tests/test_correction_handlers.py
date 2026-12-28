@@ -15,6 +15,7 @@ alone resurrected the translation of the text it had just replaced.
 
 import sqlite3
 
+from server_source import server_source
 import pytest
 
 from conftest import extract_definitions
@@ -133,8 +134,7 @@ class TestSourceEditPersists:
     def test_the_handler_opens_no_connection_of_its_own(self):
         # Drift guard: this is exactly what regressed, and it reads as harmless.
         import ast
-        import pathlib
-        src = pathlib.Path("speech_to_text.py").read_text(encoding="utf-8")
+        src = server_source()
         tree = ast.parse(src)
         fn = next(n for n in tree.body
                   if isinstance(n, ast.FunctionDef) and n.name == "handle_submit_correction")

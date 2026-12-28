@@ -15,6 +15,7 @@ the branch that decided the caption was really translated.
 
 import ast
 
+from server_source import server_source
 import pytest
 
 PUMP = "emit_translated_entries"
@@ -24,7 +25,7 @@ GUARD = "_persist_it"
 
 @pytest.fixture(scope="module")
 def pump():
-    source = open("speech_to_text.py", encoding="utf-8").read()
+    source = server_source()
     tree = ast.parse(source)
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == PUMP:
