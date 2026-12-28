@@ -1,18 +1,18 @@
 """download_hf_repo_files: "already exists" now has to mean "and is whole".
 
-The loop lives in the monolith, so it is extracted and run against a stub
-namespace with the huggingface_hub calls faked — see conftest.extract_definitions.
+It runs here with the transfer and the huggingface_hub calls faked.
 What is under test is the decision the loop makes per file, not HTTP: whether it
 skips, repairs, or fetches, and whether it leaves behind a manifest another
 component can check a year later.
 """
 
+import importlib.util
 import os
 import threading
 
 import pytest
 
-from conftest import extract_definitions
+from stt import repo_download
 from stt import model_files as _model_files
 
 
@@ -52,18 +52,21 @@ def build(fetched, cancelled=None):
             handle.write(b"x" * (expected_size or 8))
         return "ok"
 
-    return extract_definitions(
-        "speech_to_text.py", ["hf_file_expectations", "download_hf_repo_files"],
-        {
-            "_model_files": _model_files,
-            "download_url_to_file": fake_download,
-            "call_with_retry": lambda fn, **kw: fn(),
-            "select_repo_files": lambda f, include: [n for n in f if n in include],
-            "cancelled_downloads": cancelled if cancelled is not None else set(),
-            "active_downloads": {},
-            "active_downloads_lock": threading.Lock(),
-            "save_download_progress": lambda: None,
-        })
+    # A copy of its own, so the fakes cannot reach any other test.
+    spec = importlib.util.spec_from_file_location("repo_download_under_test", repo_download.__file__)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    vars(module).update({
+        "_model_files": _model_files,
+        "download_url_to_file": fake_download,
+        "call_with_retry": lambda fn, **kw: fn(),
+        "select_repo_files": lambda f, include: [n for n in f if n in include],
+        "cancelled_downloads": cancelled if cancelled is not None else set(),
+        "active_downloads": {},
+        "active_downloads_lock": threading.Lock(),
+        "save_download_progress": lambda: None,
+    })
+    return vars(module)
 
 
 @pytest.fixture(autouse=True)

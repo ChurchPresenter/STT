@@ -22,7 +22,7 @@ def cancel_path_allowed(model_id, models_dir=MODELS_DIR):
 
 
 def model_name_allowed(name):
-    # mirrors upload_local_model (speech_to_text.py)
+    # mirrors upload_local_model (stt/translation_model_routes.py)
     return bool(re.fullmatch(r"[\w.\- ]+", name)) and name.strip(". ") != ""
 
 

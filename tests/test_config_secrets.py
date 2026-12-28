@@ -8,8 +8,8 @@ import pytest
 from stt.config_secrets import MASK, drop_unchanged, is_secret, is_shipped_password, masked, share_password
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = "\n".join((ROOT / name).read_text(encoding="utf-8")
-                   for name in ("speech_to_text.py", "stt/access_routes.py", "stt/file_manager_routes.py"))
+SOURCE = "\n".join(path.read_text(encoding="utf-8")
+                   for path in (ROOT / "speech_to_text.py", *sorted((ROOT / "stt").glob("*_routes.py"))))
 
 
 def body_of(route, method):
@@ -71,7 +71,7 @@ def test_no_route_returns_settings_unmasked():
     for route, method in (("/api/config", "GET"), ("/api/config", "POST"), ("/api/config/reset", "POST"),
                           ("/api/translation/settings", "GET"), ("/api/file-mover/status", "GET")):
         assert "_config_secrets.masked(" in body_of(route, method), route
-    assert not re.search(r'"(config|settings)": *(config|trans_config|mover_config)\b', SOURCE)
+    assert not re.search(r'"(config|settings)": *(config|host\.config\(\)|trans_config|mover_config)(?![\w.])', SOURCE)
 
 
 def test_routes_that_save_settings_ignore_unchanged_secrets():
