@@ -173,7 +173,7 @@
                             <div class="form-group">
                                 <label for="config_llm_provider">LLM provider</label>
                                 <select id="config_llm_provider" onchange="onConfigLlmProviderChange()">
-                                    <option value="local">Local GGUF (in-process, llama.cpp)</option>
+                                    <option value="local">Local GGUF (llama.cpp)</option>
                                     <option value="endpoint">OpenAI-compatible endpoint</option>
                                 </select>
                                 <small>Local runs a downloaded GGUF here with no server or extra port.</small>
@@ -417,9 +417,9 @@
 
                             <div id="gguf_runtime_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
                                 <small style="color: #ffcc00;">
-                                    <strong>llama-cpp-python is not installed.</strong> You can still download a
-                                    model here, but running it in-process needs this package.
-                                    Without it, captions are not translated by the LLM.
+                                    <strong>The library that runs these models (llama-cpp-python) is not installed.</strong>
+                                    It is installed with the first model you download, about 2 GB more on a
+                                    computer with an NVIDIA card. You can also install it now.
                                 </small>
                                 <div style="margin-top: 8px;">
                                     <button type="button" id="gguf_runtime_install_btn" class="btn btn-primary" onclick="installGgufRuntime()">
@@ -428,6 +428,7 @@
                                     <small id="gguf_runtime_install_msg" style="margin-left: 8px;"></small>
                                 </div>
                             </div>
+                            <small id="gguf_runtime_status" style="display:block; margin-bottom: 10px; color: var(--text-secondary);"></small>
 
                             <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
                                 <input type="text" id="gguf_repo_input" placeholder="ggml-org/gemma-3-4b-it-GGUF"

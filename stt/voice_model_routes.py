@@ -76,7 +76,7 @@ def register(app: Any, host: Host) -> None:
 
         ``runtime_available`` reports whether llama-cpp-python is importable, so the
         settings page can say plainly that the in-process provider cannot run here
-        instead of letting a service discover it by falling back to the NMT model.
+        instead of letting a service discover it.
         """
         if not check_ip_whitelist():
             return jsonify({"success": False, "error": "Access Denied"}), 403
@@ -93,13 +93,12 @@ def register(app: Any, host: Host) -> None:
 
     @app.route("/api/models/gguf-runtime/install", methods=["POST"])
     def install_gguf_runtime() -> Any:
-        """Install llama-cpp-python on request, instead of at install time (it is a large,
-        rarely-used package). Takes no package name: only the one optional dependency
+        """Install llama-cpp-python with the first LLM download, instead of at install time (it is
+        large and rarely used). One already there is checked, and replaced when it cannot run or
+        cannot use this machine's graphics card. Takes no package name: only the one optional dependency
         stt/optional_deps knows about can be installed through here."""
         if not check_ip_whitelist():
             return jsonify({"success": False, "error": "Access Denied"}), 403
-        if local_llm_available():
-            return jsonify({"success": True, "state": "done", "message": "Already installed."})
         if host.state().get("running"):
             return jsonify({"success": False, "error": "Stop transcription before installing."}), 409
         with _gguf_runtime_install_lock:
@@ -166,8 +165,7 @@ def register(app: Any, host: Host) -> None:
         return jsonify({"success": True, "repo_id": repo_id,
                         # Flagged before the download rather than after a service. A
                         # reasoning model emits its chain of thought into the reply, the
-                        # validator rejects it, and every caption falls back — a slower,
-                        # weaker service than the model it replaced. Several GB is a long
+                        # validator rejects it, and no caption is translated. Several GB is a long
                         # way to travel to learn that.
                         "reasoning": _llm_reasoning_name(repo_id),
                         "files": sorted(files, key=lambda f: f["name"])})

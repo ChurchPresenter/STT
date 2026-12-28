@@ -255,6 +255,19 @@ def split_into_sentences(text: str) -> Tuple[List[str], str]:
     return sentences, remainder
 
 
+def split_closed_parts(parts: Sequence[str], held: str = "") -> Tuple[List[str], str]:
+    """Sentences from parts that were each closed on purpose, a long sentence's clauses included.
+
+    ``held`` is an unfinished fragment from before, which the first part continues. Nothing is
+    left over: joining the parts first would glue a clause back onto the one after it.
+    """
+    sentences: List[str] = []
+    for i, part in enumerate(parts):
+        done, rest = split_into_sentences(f"{held} {part}" if held and i == 0 else part)
+        sentences += [*done, rest] if rest else done
+    return sentences, ""
+
+
 def count_sentence_units(text: str) -> int:
     """Count sentence units in text (a trailing incomplete fragment counts as one)."""
     sentences, remainder = split_into_sentences(text)

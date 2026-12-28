@@ -24,7 +24,6 @@ from stt.llm_translate import (
     local_model_path,
     looks_like_reasoning_model,
     looks_like_reasoning_name,
-    resolve_gpu_layers,
     retry_system_prompt,
     scan_gguf_models,
     uses_local_llm,
@@ -537,29 +536,7 @@ class TestScanGgufModels:
         assert [m["repo"] for m in scan_gguf_models(str(tmp_path))] == ["aaa/a", "zzz/b"]
 
 
-class TestResolveGpuLayers:
-    def test_auto_uses_the_gpu_when_there_is_one(self):
-        assert resolve_gpu_layers("auto", has_gpu=True) == -1
 
-    def test_auto_falls_back_to_cpu(self):
-        # CPU is viable, not an error: captions are short (p50 19 output tokens).
-        assert resolve_gpu_layers("auto", has_gpu=False) == 0
-
-    def test_explicit_int_is_honoured(self):
-        assert resolve_gpu_layers(20, has_gpu=True) == 20
-        assert resolve_gpu_layers(0, has_gpu=True) == 0
-
-    def test_numeric_string_is_honoured(self):
-        assert resolve_gpu_layers("20", has_gpu=False) == 20
-
-    @pytest.mark.parametrize("value", [None, "", "nonsense", [], {}])
-    def test_unusable_values_fall_back_to_auto(self, value):
-        assert resolve_gpu_layers(value, has_gpu=True) == -1
-        assert resolve_gpu_layers(value, has_gpu=False) == 0
-
-    def test_bool_is_not_mistaken_for_an_int_count(self):
-        # bool is an int subclass; True would otherwise mean "offload 1 layer".
-        assert resolve_gpu_layers(True, has_gpu=True) in (-1, 1)
 
 
 class TestLooksLikeReasoningModel:

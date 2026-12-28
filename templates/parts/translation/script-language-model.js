@@ -40,9 +40,8 @@
             const local = document.getElementById('llm_provider').value === 'local';
             document.getElementById('llm_local_fields').style.display = local ? '' : 'none';
             document.getElementById('llm_endpoint_fields').style.display = local ? 'none' : '';
-            // Absent llama-cpp-python is not an error — it degrades to the NMT
-            // model — but the operator has to be told, or a service silently
-            // captions with the wrong engine.
+            // Nothing stands in for the chosen model, so the operator has to be told
+            // before a service goes out untranslated.
             document.getElementById('llm_unavailable_notice').style.display =
                 (local && llmLocalAvailable === false) ? '' : 'none';
             refreshLlmPromptStyleNotice();  // the name "auto" reads differs per provider

@@ -157,6 +157,7 @@
                 if (data.success) {
                     showAlert(`✅ ${fileName} downloaded`, 'success');
                     loadGgufRepoFiles();
+                    await installGgufRuntime();
                 } else {
                     showAlert('❌ Download failed: ' + data.error, 'error');
                 }
@@ -178,12 +179,14 @@
         async function installGgufRuntime() {
             const btn = document.getElementById('gguf_runtime_install_btn');
             const msg = document.getElementById('gguf_runtime_install_msg');
+            const status = document.getElementById('gguf_runtime_status');
             if (isTranscriptionRunning) {
                 showAlert('Stop transcription before installing.', 'error');
                 return;
             }
             btn.disabled = true;
-            msg.textContent = 'Installing... this can take a few minutes.';
+            msg.textContent = '';
+            status.textContent = 'Getting the program library that runs these models ready. The first time this can take several minutes.';
             try {
                 const start = await fetch('/api/models/gguf-runtime/install', { method: 'POST' }).then(r => r.json());
                 if (!start.success) throw new Error(start.error || 'Install failed');
@@ -191,14 +194,15 @@
                 for (;;) {
                     const st = await fetch('/api/models/gguf-runtime/status').then(r => r.json());
                     if (st.state === 'error') throw new Error(st.message || 'Install failed');
-                    if (st.state === 'done' || st.runtime_available) break;
+                    if (st.state === 'done') break;
                     await new Promise(res => setTimeout(res, 2000));
                 }
-                msg.textContent = '';
-                showAlert('llama-cpp-python installed.', 'success');
+                status.textContent = 'Ready to run.';
                 refreshGgufRuntimeNotice();
             } catch (e) {
-                msg.textContent = 'Could not install: ' + e.message;
+                status.textContent = 'This model cannot run yet: ' + e.message;
+                refreshGgufRuntimeNotice();
+            } finally {
                 btn.disabled = false;
             }
         }

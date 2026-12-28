@@ -91,3 +91,45 @@ def test_reset_starts_the_clock_again():
     t.reset()
     assert t.audio_end_time() == 0 and t.timestamp_offset == 0
     assert t.force_finalize() is None
+
+
+def spoken(text, start=0.0, pace=0.4, pauses=()):
+    """Words at a speaking pace; ``pauses`` maps a word's number to the silence before it."""
+    out, now = [], start
+    for i, t in enumerate(text.split()):
+        now += dict(pauses).get(i, 0)
+        out.append(StreamWord(" " + t, now, now + pace))
+        now += pace
+    return out
+
+
+LONG = "we came here today from many different towns and villages all across the land, and we sing together"
+
+
+def test_a_long_sentence_is_closed_at_its_comma():
+    a = SentenceAssembler()
+    assert texts(a.add(spoken(LONG))) == ["we came here today from many different towns and villages all across the land,"]
+    assert join_words(a.current) == "and we sing together"
+
+
+def test_a_long_sentence_is_closed_at_a_pause():
+    a = SentenceAssembler()
+    assert texts(a.add(spoken(LONG.replace(",", ""), pauses={15: 1.0}))) == [
+        "we came here today from many different towns and villages all across the land and"]
+
+
+def test_slow_speech_counts_by_time():
+    a = SentenceAssembler()
+    assert texts(a.add(spoken("and so we came up to the hill, then rested", pace=1.2))) == ["and so we came up to the hill,"]
+
+
+def test_a_short_sentence_keeps_its_commas_and_pauses():
+    a = SentenceAssembler()
+    assert a.add(spoken("yes, brothers, and sisters, come", pauses={3: 5.0})) == []
+
+
+def test_a_caption_closed_early_is_marked():
+    t = StreamingLiveTranscriber()
+    t.feed(spoken(LONG))
+    assert [s["closed"] for s in t.update_segments()["completed_segments"]] == [True]
+    assert "closed" not in t.force_finalize()

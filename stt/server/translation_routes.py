@@ -156,7 +156,7 @@ def save_translation_settings():
         if "retry_on_reject" in _sent:
             _llm["retry_on_reject"] = bool(_sent.get("retry_on_reject"))
         # n_gpu_layers is "auto" or an int, so it is kept as a string-or-number
-        # rather than coerced — resolve_gpu_layers() interprets it at load time.
+        # rather than coerced — stt/llm_sidecar.py interprets it at load time.
         if "n_gpu_layers" in _sent:
             _llm["n_gpu_layers"] = _sent["n_gpu_layers"] if _sent["n_gpu_layers"] not in ("", None) else "auto"
         if "max_tokens" in _sent:
@@ -470,7 +470,7 @@ def get_translation_status():
         "target_language_name": TRANSLATION_LANGUAGES.get(
             trans_config.get("target_language", "en"), "English"
         ),
-        "model_loaded": (srv._local_llm is not None if _llm_local else True)
+        "model_loaded": (srv.is_local_llm_loaded() if _llm_local else True)
         if (remote_active or _using_whisper or _using_llm) else srv.is_live_translation_model_loaded(),
         "model_loading": False if (remote_active or _using_whisper or _using_llm) else srv.is_live_translation_model_loading(),
         "translation_model": _status_model,

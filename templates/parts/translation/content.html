@@ -147,9 +147,9 @@
                 <div id="llm_settings_group" style="display:none;">
                     <div id="llm_unavailable_notice" style="display:none; background: var(--warning-bg); border: 1px solid var(--warning); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 10px;">
                         <small style="color: #ffcc00; font-size: 0.8em;">
-                            <strong>llama-cpp-python is not installed</strong>, so the in-process
-                            provider cannot run here. Captions will stay untranslated.
-                            Install it with <code>pip install llama-cpp-python</code>, or use the
+                            <strong>llama-cpp-python is not installed</strong>, so a local
+                            model cannot run here. Captions will stay untranslated.
+                            Install it in the <a href="/models">Model Manager</a>, or use the
                             Endpoint provider to reach a server on another machine.
                         </small>
                     </div>
@@ -157,10 +157,10 @@
                     <div class="form-group">
                         <label for="llm_provider">Provider</label>
                         <select id="llm_provider" onchange="onLlmProviderChange()">
-                            <option value="local">Local (in-process GGUF — no server needed)</option>
+                            <option value="local">Local (a model from the Model Manager — no server needed)</option>
                             <option value="endpoint">Endpoint (any OpenAI-compatible server)</option>
                         </select>
-                        <small style="color: var(--text-secondary); font-size: 0.75em;">Local runs a GGUF in this process — no extra installer, service or port. Endpoint talks to Ollama, llama-server, LM Studio, vLLM or a hosted API.</small>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">Local runs a GGUF model on this computer — no extra installer, service or port. Endpoint talks to Ollama, llama-server, LM Studio, vLLM or a hosted API.</small>
                     </div>
 
                     <div id="llm_local_fields">
@@ -285,7 +285,7 @@
                         <input type="range" id="llm_timeout_ms" min="500" max="30000" value="8000" step="500"
                                oninput="document.getElementById('llmTimeoutValue').textContent = this.value"
                                style="width:100%;">
-                        <small style="color: var(--text-secondary); font-size: 0.75em;">Past this the caption falls back to the NMT model rather than arriving late.</small>
+                        <small style="color: var(--text-secondary); font-size: 0.75em;">Past this the caption stays untranslated rather than arriving late.</small>
                     </div>
                 </div><!-- /llm_settings_group -->
 
