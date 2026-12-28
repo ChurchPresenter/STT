@@ -1114,6 +1114,17 @@ def selected_device(saved_id: str, saved_name: str, devices: list) -> tuple:
     return (saved_id if any(d.get("name") == saved_id for d in devices) else None), None
 
 
+def name_to_save(chosen_id: str, devices: list) -> Optional[str]:
+    """The name to keep for a newly chosen input, or None to leave the saved one alone.
+
+    Numbers move (``plughw:N,0`` on Linux, ``N`` on a Mac), so the name is what finds it again.
+    Choosing the default clears it: a name left behind would keep winning."""
+    if chosen_id == "default":
+        return ""
+    found = next((d for d in devices if d.get("name") == chosen_id), None)
+    return (found.get("card_id") or found.get("display_name") or None) if found else None
+
+
 def create_compatible_audio_source(device_name=None, sample_rate=16000, backup_dir=None, filename_format=None, filename_prefix=None, ts_enabled=True,
                                    hq_format=None, on_hq_chunk=None, chunk_duration=1.0):
     """

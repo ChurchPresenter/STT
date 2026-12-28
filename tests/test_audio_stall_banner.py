@@ -124,6 +124,12 @@ class TestShown:
         assert classes == ["error"], classes
 
 
+    def test_a_start_that_waits_for_the_microphone_says_so(self):
+        dom = run_banner({"running": False, "status": "starting", "audio_lost": True, "error": "DESK is not connected"},
+                         preset_display="none")
+        assert (dom["display"], dom["text"], dom["title"]) == ("flex", "Waiting for the microphone", "DESK is not connected")
+
+
 class TestHidden:
     @pytest.mark.parametrize("state,why", [
         ({"running": True, "status": "running", "audio_stalled": False}, "audio is flowing"),

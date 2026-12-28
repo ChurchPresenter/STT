@@ -128,7 +128,7 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 | `stt/repo_download.py` | Downloading and verifying a whole Hugging Face repo |
 | `stt/file_manager_routes.py` | The File Manager and network-share routes, registered with `register(app, Host(...))` |
 | `stt/caption_latency.py`, `stt/latency_routes.py` | From the spoken word to the screen: timing each caption, and the Health page's figures |
-| `stt/mic_watch.py` | A microphone unplugged during a session: noticing it, finding it again, giving up |
+| `stt/mic_watch.py` | A microphone missing at Start or unplugged during a session: waiting for it, noticing it, finding it again, giving up |
 | `stt/session_edit.py` | What may be changed in a recorded session's rows, and what it costs |
 | `stt/demo_*.py` | The shippable demo: playback engine, fake backends, egress guards, redaction, synthetic service generator, control window |
 | `scripts/` | Dev-only tools: fixture recorder, demo session builder |
@@ -170,6 +170,8 @@ Whisper's is up to two seconds out. The viewer page only says what is completely
 notices that the capture thread ended by itself, opens the same device again by name (its number
 moves) and carries on in the same session; after 60 seconds the session ends with the reason.
 Silence is fed for the time in between, so the open sentence closes and later times stay right.
+At Start (and `audio.autostart`) the chosen one is waited for until Stop is pressed: `inputs_to_try`
+names another input only when nobody chose one, and that must stay so.
 
 **A recorded session can be edited, but only deliberately.** `stt/session_edit.py` backs
 the File Manager's Edit button (`/api/file-manager/db-rows` to read at full length,

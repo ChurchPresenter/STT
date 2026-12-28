@@ -1,4 +1,7 @@
-"""A microphone that is unplugged while a session runs: notice it, look for it, carry on.
+"""A microphone that is missing at Start, or unplugged while a session runs.
+
+At Start the chosen one is waited for (``inputs_to_try``). The rest is about a running session:
+notice that it is gone, look for it, carry on.
 
 ffmpeg quits when its device disappears, and the capture thread ends with it. Nothing
 noticed: the page looked live and the captions had simply stopped, for good, because
@@ -19,10 +22,15 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from stt.audio_capture import resolve_audio_device_by_name
+
 #: How long the microphone is looked for before the session is ended.
 SEARCH_SECONDS = 60.0
 #: Between two looks.
 RETRY_SECONDS = 1.0
+
+#: Between two tries at Start. Opening a device that is not ready can take a while by itself.
+START_RETRY_SECONDS = 2.0
 
 #: What ``poll`` answers.
 OK, LOST, BACK, GAVE_UP = "ok", "lost", "back", "gave up"
@@ -31,6 +39,28 @@ OK, LOST, BACK, GAVE_UP = "ok", "lost", "back", "gave up"
 def lost_message(name: str, seconds: float = SEARCH_SECONDS) -> str:
     return (f"{name or 'The microphone'} is disconnected, so there are no captions. Plug it back in: "
             f"STT looks for it for {seconds:.0f} seconds and then carries on by itself.")
+
+
+def inputs_to_try(saved_id: str, saved_name: str, devices: List[Dict[str, Any]]) -> List[str]:
+    """The addresses a session may open now. Empty while the chosen microphone is not connected.
+
+    Only the chosen one: another input in its place would record a whole service from the wrong
+    microphone. The system's default is used when nobody chose one."""
+    if saved_name:
+        if saved_name == saved_id:  # Windows, where the name is the address and never moves
+            return [saved_id] if not devices or any(d.get("name") == saved_id for d in devices) else []
+        found = resolve_audio_device_by_name(saved_name, devices)
+        return [found["name"]] if found else []
+    if saved_id and saved_id not in ("default", "list"):
+        return [saved_id]
+    return ["default", "plughw:0,0"]
+
+
+def waiting_message(name: str, problem: str = "") -> str:
+    """Shown at Start. ``problem`` is why a microphone that is there could not be opened."""
+    what = f"could not be opened ({problem})" if problem else "is not connected"
+    return (f"{name or 'The microphone'} {what}. Captions start by themselves when it works. "
+            "To use another one, press Stop first.")
 
 
 def gave_up_message(name: str, seconds: float = SEARCH_SECONDS) -> str:
