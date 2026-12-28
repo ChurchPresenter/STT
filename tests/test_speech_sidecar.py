@@ -55,9 +55,25 @@ def test_the_model_starts_afresh_at_pauses_sooner_once_it_has_run_long(heard, la
 
 def test_only_whole_words_leave_until_the_end():
     t = TextToWords()
-    assert t.add(" one tw", 10.0) == [("one", pytest.approx(9.7), 10.0)]
-    assert [w[0] for w in t.add("o three", 11.0)] == ["two"]
-    assert [w[0] for w in t.add("", 12.0, last=True)] == ["three"]
+    assert t.add(" one tw", 10.0) == [(" one", pytest.approx(9.7), 10.0)]
+    assert [w[0] for w in t.add("o three", 11.0)] == [" two"]
+    assert [w[0] for w in t.add("", 12.0, last=True)] == [" three"]
+
+
+def test_a_full_stop_after_the_word_was_let_go_belongs_to_it():
+    t = TextToWords()
+    assert [w[0] for w in t.add(" the end", 1.0, last=True)] == [" the", " end"]
+    assert [w[0] for w in t.add(". And", 2.0)] == ["."]
+    assert [w[0] for w in t.add(" so", 3.0, last=True)] == [" And", " so"]
+    assert [w[0] for w in t.add(" on", 4.0, last=True)] == [" on"]
+
+
+@pytest.mark.parametrize("now,ending,over", [
+    (" the end", "", False), (" the end.", ".", False), (" the end. And", ".", True), (" the end And", "", True),
+    (" the ending", "ing", False), ("something else", "", True),
+])
+def test_what_was_added_to_a_word_already_let_go(now, ending, over):
+    assert speech_sidecar.late_ending(" the end", now) == (ending, over)
 
 
 def test_words_keep_their_order():
@@ -66,8 +82,8 @@ def test_words_keep_their_order():
 
 
 def test_messages_are_what_the_server_reads():
-    line = json.dumps(message([("one", -0.2, 0.4), (" ", 0, 1), ("two.", 0.5, 0.9)], 10.0, 11.0))
-    assert [(w.text, w.start, w.end) for w in parse_words(json.loads(line), 5.0)] == [(" one", 15.0, 15.4), (" two.", 15.5, 15.9)]
+    line = json.dumps(message([(" one", -0.2, 0.4), (" ", 0, 1), (" two", 0.5, 0.9), (".", 0.9, 0.9)], 10.0, 11.0))
+    assert [(w.text, w.start, w.end) for w in parse_words(json.loads(line), 5.0)] == [(" one", 15.0, 15.4), (" two", 15.5, 15.9), (".", 15.9, 15.9)]
 
 
 def test_memory_can_be_read():

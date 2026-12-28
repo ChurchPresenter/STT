@@ -20,10 +20,10 @@ from stt.early_release import is_complete_sentence
 DEFAULT_MAX_WORDS = 28
 #: Translation starts when a caption closes. From this many words, or seconds, a sentence that is
 #: still going is closed at the next comma or pause, which leaves the translator a whole clause.
-LONG_WORDS = 14
-LONG_SECONDS = 8.0
+LONG_WORDS = 18
+LONG_SECONDS = 10.0
 #: Silence between two words that counts as a pause, and the fewest words worth a caption.
-PAUSE_SECONDS = 0.6
+PAUSE_SECONDS = 1.0
 MIN_CLAUSE_WORDS = 6
 _CLAUSE_ENDS = (",", ";", ":", "\u2014")
 
@@ -60,8 +60,8 @@ class SentenceAssembler:
 
     A sentence is closed as soon as a batch of words ends with its full stop, not when the
     next word arrives: that wait was a second or more of every caption's delay. A digit
-    before the stop is the exception ("3" "." "5" come as separate pieces), and stray
-    punctuation that follows a closed sentence is dropped rather than starting one.
+    before the stop is the exception ("3" "." "5" come as separate pieces), and the end
+    of a word whose sentence is already closed is dropped rather than starting one.
     ``flush`` closes whatever is left when the speaker stops.
     """
 
@@ -79,7 +79,7 @@ class SentenceAssembler:
             if word.text[:1].isspace() and is_complete_sentence(join_words(self._words)):
                 done.append(self._words)
                 self._words = []
-            if not self._words and not any(c.isalnum() for c in word.text):
+            if not self._words and not (word.text[:1].isspace() and any(c.isalnum() for c in word.text)):
                 continue
             if self._clause_is_over(word):
                 done.append(self._words)
@@ -97,7 +97,7 @@ class SentenceAssembler:
 
     def _clause_is_over(self, word: StreamWord) -> bool:
         """Whether a long sentence can be closed before ``word``."""
-        if not self._words or not word.text[:1].isspace():
+        if not self._words or not word.text[:1].isspace() or not any(c.isalnum() for c in word.text):
             return False
         said = join_words(self._words)
         count = len(said.split())
