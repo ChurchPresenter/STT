@@ -1,6 +1,7 @@
 """The pinned uv release: one version everywhere, and refusal of anything that is not it."""
 import hashlib
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -60,24 +61,42 @@ def test_a_machine_without_sha256sum_still_gets_its_downloads_checked(tmp_path):
 @pytest.mark.skipif(sys.platform != "win32", reason="runs the PowerShell installer's own code")
 @pytest.mark.parametrize("altered", [False, True])
 def test_the_windows_installer_checks_the_zip(tmp_path, altered):
-    """Install-Uv as shipped, on a local zip in place of the download."""
+    """Install-Uv as shipped, downloading from a server on this machine."""
+    import http.server
+    import threading
     import zipfile
-    source = tmp_path / "source.zip"
+    from functools import partial
+    arch = "aarch64" if "arm" in platform.machine().lower() else "x86_64"
+    source = tmp_path / f"uv-{arch}-pc-windows-msvc.zip"
     with zipfile.ZipFile(source, "w") as zf:
         zf.writestr("uv.exe", "uv")
     digest = "0" * 64 if altered else hashlib.sha256(source.read_bytes()).hexdigest()
+    old = tmp_path / ".local" / "bin" / "uv.exe"
+    old.parent.mkdir(parents=True)
+    old.write_text("old")
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     body = PS1[PS1.index("function Install-Uv {"):PS1.index("# --- Create virtual environment")]
     for real in uv_release.SHA256.values():
         body = body.replace(real, digest)
+    remote = "https://github.com/astral-sh/uv/releases/download/$uvVersion"
+    assert remote in body
+    body = body.replace(remote, f"http://127.0.0.1:{server.server_port}")
     script = tmp_path / "t.ps1"
     script.write_text(
         '$ErrorActionPreference = "Stop"\n'
         "function Print-Status($m) {}\nfunction Print-Success($m) {}\nfunction Print-Error($m) {}\n"
         "function Refresh-Path {}\nfunction Test-Command($n) { return $false }\n"
-        f"function Invoke-WebRequest {{ param([switch]$UseBasicParsing, $Uri, $OutFile) Copy-Item '{source}' $OutFile }}\n"
         + body + "\nInstall-Uv\n", encoding="utf-8")
-    done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                          capture_output=True, text=True, timeout=120,
-                          env={**os.environ, "USERPROFILE": str(tmp_path)})
-    assert (tmp_path / ".local" / "bin" / "uv.exe").exists() is not altered, done.stderr
+    try:
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                              capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "USERPROFILE": str(tmp_path)})
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert old.read_text() == ("old" if altered else "uv"), done.stderr
     assert (done.returncode == 0) is not altered, done.stderr
+    if altered:
+        assert "was not used" in " ".join(done.stderr.split()), done.stderr

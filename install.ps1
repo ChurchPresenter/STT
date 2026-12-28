@@ -129,10 +129,19 @@ function Install-Uv {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
         $zip = Join-Path $uvTemp $zipName
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/astral-sh/uv/releases/download/$uvVersion/$zipName" -OutFile $zip
-        if ((Get-FileHash -Algorithm SHA256 -Path $zip).Hash -ne $uvSha256[$arch]) {
+        # .NET rather than Get-FileHash and Expand-Archive: Windows PowerShell cannot
+        # find those when it was started from PowerShell 7, which changes its module path.
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $actual = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($zip))) -replace "-", ""
+        if ($actual -ne $uvSha256[$arch]) {
             throw "The uv download is not the file uv $uvVersion was released with, so it was not used."
         }
-        Expand-Archive -Path $zip -DestinationPath (Join-Path $env:USERPROFILE ".local\bin") -Force
+        $unpacked = Join-Path $uvTemp "unpacked"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
+        $uvBin = Join-Path $env:USERPROFILE ".local\bin"
+        New-Item -ItemType Directory -Force -Path $uvBin | Out-Null
+        Copy-Item -Path (Join-Path $unpacked "*") -Destination $uvBin -Recurse -Force
     } finally {
         Remove-Item -Recurse -Force $uvTemp -ErrorAction SilentlyContinue
     }
