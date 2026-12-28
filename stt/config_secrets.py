@@ -7,7 +7,7 @@ are recognised by name, so a setting added later is hidden without anyone rememb
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Optional
 
 MASK = "\u2022" * 8
 
@@ -15,9 +15,10 @@ _SECRET = re.compile(r"(^|_)(password|passwd|passphrase|secret|token|api_key|pri
 # Shown on purpose: the operator copies it from Server Settings into a display's URL.
 _VISIBLE = frozenset({"access_token"})
 
-# A known default on purpose (see config.default.json), so good enough for a local network
-# and never for the public tunnel.
+# A known default on purpose (see config.default.json): from the local network it only leads to
+# choosing a password of one's own, and through the public tunnel it does nothing.
 SHIPPED_PASSWORD = "admin"
+MIN_PASSWORD_LENGTH = 8
 
 
 def is_secret(key: Any) -> bool:
@@ -70,3 +71,14 @@ def share_password(sent: Any, stored: Any, sent_path: Any, stored_path: Any) -> 
 
 def is_shipped_password(password: Any) -> bool:
     return str(password or "").strip().lower() == SHIPPED_PASSWORD
+
+
+def new_password_problem(password: str) -> Optional[str]:
+    """Why this cannot be the server's new password, or None when it can."""
+    if is_shipped_password(password):
+        return "Choose a password other than the original one."
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Use at least {MIN_PASSWORD_LENGTH} characters."
+    if password == MASK:
+        return "Choose another password."
+    return None

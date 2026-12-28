@@ -75,6 +75,28 @@ def register(app: Any, host: Host) -> None:
     _login_attempts_lock = threading.Lock()
     LOGIN_MAX_FAILURES = 5
     LOGIN_LOCKOUT_SECONDS = 30
+    _first_password_lock = threading.Lock()
+
+    def _replace_shipped_password(auth: Dict[str, Any], chosen: Any) -> Any:
+        """The first login from another device sets the server's own password.
+
+        Returns the refusal to send, or None when ``chosen`` is now the password.
+        """
+        chosen = str(chosen or "").strip()  # as the login page sends it afterwards
+        problem = _config_secrets.new_password_problem(chosen) if chosen else (
+            "This server still has its original password. Choose a new one to continue.")
+        with _first_password_lock:
+            if not _config_secrets.is_shipped_password(auth.get("password")):
+                return jsonify({"success": False, "error": "Somebody has just set a new password. Log in with that one."}), 409
+            if problem:
+                return jsonify({"success": False, "needs_new_password": True, "error": problem}), 403
+            before, auth["password"] = auth["password"], chosen
+            if save_config(host.config()) is False:
+                auth["password"] = before  # or it would be gone at the next start
+                return jsonify({"success": False, "error": "The new password could not be saved on the server."}), 500
+        with auth_sessions_lock:
+            auth_sessions.clear()  # nobody who came in on the old password stays
+        return None
 
     @app.route("/api/auth/login", methods=["POST"])
     def password_login() -> Any:
@@ -130,6 +152,13 @@ def register(app: Any, host: Host) -> None:
             # Password correct — clear any failure record for this IP
             with _login_attempts_lock:
                 _login_attempts.pop(client_ip, None)
+
+            # On the local network the shipped password only leads to choosing another
+            if _config_secrets.is_shipped_password(configured_password):
+                refusal = _replace_shipped_password(password_auth_config, data.get("new_password"))
+                if refusal is not None:
+                    return refusal
+                print(f"[AUTH] Server password set at the first login, from {client_ip}")
 
             # Password correct - create session
             session_token = generate_session_token()

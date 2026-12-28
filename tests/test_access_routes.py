@@ -47,10 +47,10 @@ def server(monkeypatch):
     monkeypatch.setattr(access_routes.threading, "Timer", Timer)
     box = SimpleNamespace(
         config={"web_server": {"password_auth": {"enabled": True, "password": "right"}}},
-        allowed=True, tunnel=Tunnel(), sessions={}, support=SupportSessions(), timers=timers, saved=[])
+        allowed=True, tunnel=Tunnel(), sessions={}, support=SupportSessions(), timers=timers, saved=[], can_save=True)
     app = flask.Flask(__name__)
     access_routes.register(app, access_routes.Host(
-        config=lambda: box.config, save_config=box.saved.append, state_get=lambda key, default=None: default,
+        config=lambda: box.config, save_config=lambda c: box.saved.append(c) if box.can_save else False, state_get=lambda key, default=None: default,
         check_ip_whitelist=lambda: box.allowed,
         control_params=lambda keep_blank=False: flask.request.get_json(silent=True) or {},
         request_origin=lambda: request_origin.classify(flask.request.remote_addr, flask.request.headers),
@@ -99,10 +99,52 @@ def test_five_wrong_passwords_lock_out_that_address_only(server):
     assert login(server, "right").status_code == 200
 
 
-def test_the_shipped_password_works_here_and_not_through_the_tunnel(server):
+def with_shipped_password(server):
     server.config = {"web_server": {"password_auth": {"enabled": True, "password": "admin"}}}
-    assert login(server, "admin", HELPER).status_code == 403
-    assert login(server, "admin").status_code == 200
+
+
+def choose(server, new, headers=None):
+    return server.http.post("/api/auth/login", json={"password": "admin", "new_password": new}, headers=headers)
+
+
+def test_the_shipped_password_opens_nothing_until_a_new_one_is_chosen(server):
+    with_shipped_password(server)
+    reply = login(server, "admin")
+    assert reply.status_code == 403 and reply.json["needs_new_password"]
+    for unfit in ("short", " Admin ", "       a "):
+        reply = choose(server, unfit)
+        assert reply.status_code == 403 and reply.json["needs_new_password"], unfit
+    assert not server.sessions and not server.saved
+    assert login(server, "wrong").status_code == 401 and "needs_new_password" not in login(server, "wrong").json
+
+
+def test_the_first_login_sets_the_password_and_opens_the_session(server):
+    with_shipped_password(server)
+    server.sessions["old"] = {}
+    assert choose(server, " a longer one ").status_code == 200
+    assert server.saved[-1]["web_server"]["password_auth"]["password"] == "a longer one"
+    assert list(server.sessions) == ["token"]
+    assert login(server, "admin").status_code == 401 and choose(server, "another one").status_code == 401
+    assert login(server, "a longer one").status_code == 200
+
+
+def test_a_new_password_that_cannot_be_saved_is_not_used(server):
+    with_shipped_password(server)
+    server.can_save = False
+    assert choose(server, "a longer one").status_code == 500 and not server.sessions
+    assert server.config["web_server"]["password_auth"]["password"] == "admin"
+
+
+def test_the_shipped_password_does_nothing_through_the_tunnel(server):
+    with_shipped_password(server)
+    assert "needs_new_password" not in login(server, "admin", HELPER).json
+    assert choose(server, "a longer one", HELPER).status_code == 403
+    assert server.config["web_server"]["password_auth"]["password"] == "admin" and not server.sessions
+
+
+def test_a_password_of_ones_own_is_not_changed_by_logging_in(server):
+    reply = server.http.post("/api/auth/login", json={"password": "right", "new_password": "a longer one"})
+    assert reply.status_code == 200 and not server.saved
 
 
 def open_support(server, level="read"):

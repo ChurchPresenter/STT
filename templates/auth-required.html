@@ -208,6 +208,17 @@
                 >
             </div>
 
+            <div id="new-password-fields" hidden>
+                <div class="form-group">
+                    <label for="new-password">New password</label>
+                    <input type="password" id="new-password" placeholder="At least 8 characters" autocomplete="new-password">
+                </div>
+                <div class="form-group">
+                    <label for="repeat-password">New password again</label>
+                    <input type="password" id="repeat-password" autocomplete="new-password">
+                </div>
+            </div>
+
             <button type="submit" id="login-btn" class="btn">
                 Login
             </button>
@@ -224,6 +235,9 @@
         const form = document.getElementById('login-form');
         const passwordInput = document.getElementById('password');
         const loginBtn = document.getElementById('login-btn');
+        const newFields = document.getElementById('new-password-fields');
+        const newPassword = document.getElementById('new-password');
+        const repeatPassword = document.getElementById('repeat-password');
         const errorMessage = document.getElementById('error-message');
         const successMessage = document.getElementById('success-message');
 
@@ -249,7 +263,16 @@
         function failLogin(message) {
             showError(message);
             loginBtn.disabled = false;
-            loginBtn.innerHTML = 'Login';
+            loginBtn.innerHTML = newFields.hidden ? 'Login' : 'Save password and log in';
+        }
+
+        // The server still has the password it was shipped with: it lets nobody in
+        // until one of its own is chosen here.
+        function askForNewPassword(message) {
+            newFields.hidden = false;
+            newPassword.required = repeatPassword.required = true;
+            failLogin(message);
+            newPassword.focus();
         }
 
         form.addEventListener('submit', async (e) => {
@@ -260,6 +283,15 @@
             if (!password) {
                 showError('Please enter a password');
                 return;
+            }
+
+            const body = { password };
+            if (!newFields.hidden) {
+                body.new_password = newPassword.value.trim();
+                if (body.new_password !== repeatPassword.value.trim()) {
+                    showError('The two new passwords are not the same');
+                    return;
+                }
             }
 
             // Disable button and show loading
@@ -279,7 +311,7 @@
                     headers: {
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ password })
+                    body: JSON.stringify(body)
                 });
             } catch (error) {
                 console.error('Login request failed before reaching the server:', error);
@@ -318,6 +350,11 @@
                 return;
             }
 
+            if (data.needs_new_password) {
+                askForNewPassword(data.error);
+                return;
+            }
+
             // The server answered and refused. Show its reason, and the status
             // when there isn't one, so a 429 or 403 is never a blank message.
             failLogin(data.error || `Login failed (HTTP ${response.status})`);
@@ -326,6 +363,6 @@
         });
 
         // Clear messages on input
-        passwordInput.addEventListener('input', hideMessages);
+        [passwordInput, newPassword, repeatPassword].forEach(el => el.addEventListener('input', hideMessages));
     </script>
 {% endblock %}
