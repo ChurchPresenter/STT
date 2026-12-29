@@ -721,14 +721,15 @@ def note_spoken_time(worker, run):
         print(f"[LATENCY] could not time a caption: {type(e).__name__}: {e}", flush=True)
 
 
-def note_music(worker, run):
-    """Every pass: music playing now goes on the latency graph, which has no captions then."""
+def note_no_speech(worker, run):
+    """Every pass: music or quiet now goes on the latency graph, which has no captions then."""
     try:
-        if srv.transcription_state.get("audio_type") == "Music":
+        music = srv.transcription_state.get("audio_type") == "Music"
+        if music or not run.speech_detected:
             with srv._db_lock:
-                run.music_times.heard(worker.persistent_db_conn, srv.db_name, time.time())
+                (run.music_times if music else run.quiet_times).heard(worker.persistent_db_conn, srv.db_name, time.time())
     except Exception as e:  # a figure, never worth a caption
-        print(f"[LATENCY] could not note the music: {type(e).__name__}: {e}", flush=True)
+        print(f"[LATENCY] could not note music or quiet: {type(e).__name__}: {e}", flush=True)
 
 
 def _live_spoken_ms(worker, run, words_shown):

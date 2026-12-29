@@ -18,7 +18,7 @@ from stt import (
     speech_gate as _speech_gate,
     start_watch as _start_watch,
 )
-from stt.caption_latency import MusicTimes, SpokenTimes, TimedQueue
+from stt.caption_latency import QUIET_GAP, QUIET_TABLE, SpokenTimes, Stretches, TimedQueue
 from stt.coercion import coerce_int
 from stt.hypothesis_buffer import LocalAgreementBuffer
 from stt.mic_watch import START_RETRY_SECONDS, MicWatch, inputs_to_try, waiting_message
@@ -169,7 +169,7 @@ def read_live_settings(worker, run):
     # Thread safe Queue for passing data from the threaded recording callback.
     run.data_queue = TimedQueue()
     run.spoken_times = SpokenTimes()
-    run.music_times = MusicTimes()
+    run.music_times, run.quiet_times = Stretches(), Stretches(QUIET_TABLE, QUIET_GAP)
     # We use SpeechRecognizer to record our audio because it has a nice feauture where it can detect when speech ends.
     worker.recorder = srv.sr.Recognizer()
 

@@ -286,19 +286,19 @@ def test_only_the_operator_may_look(server):
 
 def test_music_is_kept_as_pieces_while_it_plays(tmp_path):
     path = str(tmp_path / "m.db")
-    conn, music = session(path), cl.MusicTimes()
+    conn, music = session(path), cl.Stretches()
     for now in (100.0, 100.5, 101.0, 102.5, 104.5, 107.0, 109.0,  # one piece, with a short break in it
                 200.0, 201.0,                                     # a slip of the detector
                 300.0, 302.0, 304.0):
         music.heard(conn, path, now)
-    assert cl.read_music(path, 0) == [[100_000, 109_000], [300_000, 304_000]]
-    assert cl.read_music(path, 200_000) == [[300_000, 304_000]]
+    assert cl.read_stretches(path, cl.MUSIC_TABLE, 0) == [[100_000, 109_000], [300_000, 304_000]]
+    assert cl.read_stretches(path, cl.MUSIC_TABLE, 200_000) == [[300_000, 304_000]]
 
 
 def test_a_session_from_before_music_was_noted(tmp_path):
     path = str(tmp_path / "old.db")
     session(path).close()
-    assert cl.read_music(path, 0) == [] and cl.read_music(str(tmp_path / "gone.db"), 0) == []
+    assert cl.read_stretches(path, cl.MUSIC_TABLE, 0) == [] and cl.read_stretches(str(tmp_path / "gone.db"), cl.QUIET_TABLE, 0) == []
 
 
 def test_the_graph_gets_every_caption_in_its_width(timed):
@@ -311,9 +311,35 @@ def test_the_graph_gets_every_caption_in_its_width(timed):
 
 def test_the_page_gets_the_music_and_the_servers_clock(server, monkeypatch):
     conn = sqlite3.connect(server.state["db_name"])
-    music = cl.MusicTimes()
+    music = cl.Stretches()
     for now in (900.0, 902.0, 904.0):
         music.heard(conn, server.state["db_name"], now)
     monkeypatch.setattr(latency_routes.time, "time", lambda: 1000.0)
     got = server.http.get("/api/latency").json
-    assert (got["now"], got["music"]) == (1_000_000, [[900_000, 904_000]])
+    assert (got["now"], got["music"], got["quiet"]) == (1_000_000, [[900_000, 904_000]], [])
+
+
+def test_quiet_is_ten_seconds_without_speech_and_not_a_speakers_pauses(tmp_path):
+    path = str(tmp_path / "q.db")
+    conn, quiet = session(path), cl.Stretches(cl.QUIET_TABLE, cl.QUIET_GAP)
+    pauses = [100.0 + n * 3 + part for n in range(10) for part in (0.0, 0.5)]  # speech in between
+    for now in pauses + [200.0 + n / 2 for n in range(16)] + [300.0 + n / 2 for n in range(31)]:
+        quiet.heard(conn, path, now)
+    assert cl.read_stretches(path, cl.QUIET_TABLE, 0) == [[300_000, 314_000]]
+    assert cl.read_stretches(path, cl.MUSIC_TABLE, 0) == []
+
+
+@pytest.mark.parametrize("audio_type, speech, noted", [
+    ("Music", True, "music"), ("Music", False, "music"), ("Quiet", False, "quiet"),
+    ("Speaking", False, "quiet"), (None, False, "quiet"), ("Speaking", True, None)])
+def test_what_the_recorder_notes(audio_type, speech, noted):
+    import contextlib
+    import time
+    import types
+    from conftest import extract_definitions
+    got = []
+    srv = types.SimpleNamespace(transcription_state={"audio_type": audio_type}, _db_lock=contextlib.nullcontext(), db_name="d")
+    note = extract_definitions("stt/server/live_captions.py", ["note_no_speech"], {"srv": srv, "time": time})["note_no_speech"]
+    times = {f"{k}_times": types.SimpleNamespace(heard=lambda *a, k=k: got.append(k)) for k in ("music", "quiet")}
+    note(types.SimpleNamespace(persistent_db_conn=None), types.SimpleNamespace(speech_detected=speech, **times))
+    assert got == ([noted] if noted else [])

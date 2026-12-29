@@ -40,6 +40,7 @@ from typing import Any, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tu
 TABLE = "caption_times"
 SCREEN_TABLE = "screen_times"
 MUSIC_TABLE = "music_times"
+QUIET_TABLE = "quiet_times"
 #: What is timed: the transcription, and its translation.
 KINDS = TEXT, TRANSLATION = "text", "translation"
 #: Captions the live figures are taken over, or those of the graph's width when they are more.
@@ -49,6 +50,11 @@ GRAPH_SECONDS = 600.0
 #: Music heard again within this many seconds is the same piece, and a shorter one is a slip.
 MUSIC_GAP = 5.0
 MUSIC_LEAST = 3.0
+#: The same for nobody speaking. The break is short, or a speaker's pauses would run together; the
+#: length is well past a pause, so a gap with no band can be speech that got no caption.
+QUIET_GAP = 2.0
+QUIET_LEAST = 10.0
+_LEAST = {MUSIC_TABLE: MUSIC_LEAST, QUIET_TABLE: QUIET_LEAST}
 #: Above this a caption was repaired later, not shown live.
 MAX_SECONDS = 120.0
 DEFAULT_WARN_SECONDS = 8.0
@@ -92,7 +98,8 @@ def ensure_table(conn: sqlite3.Connection) -> None:
                  "text_ms INTEGER NOT NULL)")
     conn.execute(f"CREATE TABLE IF NOT EXISTS {SCREEN_TABLE} (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, "
                  "row_id INTEGER, spoken_ms INTEGER, sent_ms INTEGER NOT NULL, shown_ms INTEGER)")
-    conn.execute(f"CREATE TABLE IF NOT EXISTS {MUSIC_TABLE} (start_ms INTEGER PRIMARY KEY, end_ms INTEGER NOT NULL)")
+    for table in _LEAST:
+        conn.execute(f"CREATE TABLE IF NOT EXISTS {table} (start_ms INTEGER PRIMARY KEY, end_ms INTEGER NOT NULL)")
 
 
 class SpokenTimes:
@@ -125,26 +132,28 @@ class SpokenTimes:
         return True
 
 
-class MusicTimes:
-    """The recorder's side: notes when music was playing. There are no captions to time then,
-    and the graph says so instead of standing still."""
+class Stretches:
+    """The recorder's side: notes when music was playing, or nobody spoke. There are no captions
+    to time then, and the graph says so instead of standing still."""
 
-    def __init__(self, write_every: float = 2.0) -> None:
+    def __init__(self, table: str = MUSIC_TABLE, gap: float = MUSIC_GAP, write_every: float = 2.0) -> None:
+        self._table = table
+        self._gap = gap
         self._every = write_every
         self._database = ""
         self._start = self._heard = self._written = 0.0
 
     def heard(self, conn: sqlite3.Connection, database: str, now: float) -> None:
-        """Call again and again while music plays. The end is written as it goes on, so a
+        """Call again and again while it lasts. The end is written as it goes on, so a
         session that is cut off keeps it."""
         if database != self._database:
             ensure_table(conn)
-        if database != self._database or not 0 <= now - self._heard <= MUSIC_GAP:
+        if database != self._database or not 0 <= now - self._heard <= self._gap:
             self._database, self._start, self._written = database, now, 0.0
         self._heard = now
         if now - self._written >= self._every:
             self._written = now
-            conn.execute(f"INSERT OR REPLACE INTO {MUSIC_TABLE} (start_ms, end_ms) VALUES (?, ?)",
+            conn.execute(f"INSERT OR REPLACE INTO {self._table} (start_ms, end_ms) VALUES (?, ?)",
                          (int(self._start * 1000), int(now * 1000)))
             conn.commit()
 
@@ -357,15 +366,15 @@ def measure(captions: Sequence[Tuple[Any, ...]], screen: Sequence[Tuple[Any, ...
             "to_translation": _middle([p["to_translation"] for p in points if p["to_translation"] is not None])}
 
 
-def read_music(database: str, since_ms: int) -> List[List[int]]:
-    """[start, end] of each piece of music heard since then, oldest first."""
+def read_stretches(database: str, table: str, since_ms: int) -> List[List[int]]:
+    """[start, end] of each stretch of music or quiet since then, oldest first."""
     try:
         with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
             return [list(r) for r in conn.execute(
-                f"SELECT start_ms, end_ms FROM {MUSIC_TABLE} WHERE end_ms >= ? AND end_ms - start_ms >= ? "
-                "ORDER BY start_ms", (since_ms, int(MUSIC_LEAST * 1000)))]
+                f"SELECT start_ms, end_ms FROM {table} WHERE end_ms >= ? AND end_ms - start_ms >= ? "
+                "ORDER BY start_ms", (since_ms, int(_LEAST[table] * 1000)))]
     except sqlite3.Error:
-        return []  # a session from before music was noted
+        return []  # a session from before these were noted
 
 
 def read(database: str, last: Optional[int] = None, since_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:

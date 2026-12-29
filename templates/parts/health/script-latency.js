@@ -3,6 +3,7 @@
     // Colour is the kind; a dotted line is its finished sentences.
     const LAT_KINDS = [["text", "Transcription", "--lat-text"], ["translation", "Translation", "--lat-trans"]];
     const LAT_LINES = LAT_KINDS.flatMap(([k, n, c]) => [[k, n + ", first seen", c, ""], [k + "_done", n + ", finished sentence", c, "1 5"]]);
+    const LAT_BANDS = { music: "Music", quiet: "Quiet" };
     const LAT_GAP = 20000;  // no caption for this long: the line stops and starts again
     let latData = null, latDrawn = "";
 
@@ -39,7 +40,7 @@
                 k.live_hidden ? "the open page hides the live text" : k.live ? "" : "no live text"].filter(Boolean).join(" · ");
             box.append(pair, sub);
             return box;
-        }), latMusicKey());
+        }), latBandKey());
         $("m-lat-sub").textContent = l ? `usual wait for a word, over the last ${l.captions} captions${d.running ? "" : " · stopped"}`
             : (d.running ? "waiting for the first captions" : "shown while transcribing");
         setStatus("c-lat", !main || !d.running ? "unknown" : main.median > d.warn_seconds ? "degraded" : "healthy");
@@ -48,12 +49,17 @@
         drawLatency();
     }
 
-    function latMusicKey() {
-        const box = document.createElement("div"), label = document.createElement("div"), key = document.createElement("i"), sub = document.createElement("div");
-        key.className = "latency-music-key"; label.className = "stat-label"; sub.className = "stat-sub";
-        label.append(key, " Music");
+    function latBandKey() {
+        const box = document.createElement("div"), sub = document.createElement("div");
+        ["music", "quiet"].forEach(kind => {
+            const label = document.createElement("div"), key = document.createElement("i");
+            label.className = "stat-label"; key.className = `latency-band-key ${kind}`;
+            label.append(key, LAT_BANDS[kind]);
+            box.append(label);
+        });
+        sub.className = "stat-sub";
         sub.textContent = "nothing is timed";
-        box.append(label, sub);
+        box.append(sub);
         return box;
     }
 
@@ -61,10 +67,11 @@
         const box = $("lat-plot"), w = box.clientWidth, h = box.clientHeight;
         if (!latData || !w) return;
         if (!$("lat-tip").hidden) return;  // it stands still while a point is being read
-        const all = (latData.latency && latData.latency.points) || [], limit = latData.warn_seconds, music = latData.music || [];
-        const span = latData.graph_seconds * 1000;
-        const end = latData.running ? latData.now : Math.max(0, ...all.map(p => p.at), ...music.map(m => m[1])) || latData.now;
-        const start = end - span, points = all.filter(p => p.at >= start), pieces = music.filter(m => m[1] > start);
+        const all = (latData.latency && latData.latency.points) || [], limit = latData.warn_seconds, bands = Object.keys(LAT_BANDS).flatMap(kind => (latData[kind] || []).map(b => [...b, kind]));
+        // After an update these pages are new before the server is, and it does not send the time yet.
+        const span = (latData.graph_seconds || 600) * 1000, present = latData.now || Date.now();
+        const end = latData.running ? present : Math.max(0, ...all.map(p => p.at), ...bands.map(m => m[1])) || present;
+        const start = end - span, points = all.filter(p => p.at >= start), pieces = bands.filter(m => m[1] > start);
         const now = JSON.stringify([w, h, limit, end, points, pieces]);
         if (now === latDrawn) return;  // redrawing would take the focus and the tooltip away
         latDrawn = now;
@@ -74,11 +81,11 @@
         const step = [0.5, 1, 2, 5, 10, 20, 50].find(s => most / s <= 5) || 50;
         const high = Math.ceil(most / step) * step;
         const at = (ms) => left + plot * Math.max(0, Math.min(1, (ms - start) / span)), x = (i) => at(points[i].at), y = (v) => bottom - (bottom - top) * v / high;
-        const root = svg("svg", { role: "group", "aria-label": `Seconds from a spoken word to the screen over the last ${Math.round(span / 60000)} minutes: ${points.length} captions` + (pieces.length ? `, music ${pieces.map(m => `from ${clock(m[0])} to ${clock(m[1])}`).join(", ")}` : "") });
-        pieces.forEach(([from, to]) => {
+        const root = svg("svg", { role: "group", "aria-label": `Seconds from a spoken word to the screen over the last ${Math.round(span / 60000)} minutes: ${points.length} captions` + (pieces.length ? `; ${pieces.map(m => `${m[2]} from ${clock(m[0])} to ${clock(m[1])}`).join(", ")}` : "") });
+        pieces.forEach(([from, to, kind]) => {
             const x0 = at(from), wide = Math.max(2, at(to) - x0);
-            svg("rect", { class: "music", x: x0, y: top, width: wide, height: bottom - top }, root);
-            if (wide > 44) svg("text", { x: x0 + wide / 2, y: top + 14, "text-anchor": "middle" }, root).textContent = "Music";
+            svg("rect", { class: kind, x: x0, y: top, width: wide, height: bottom - top }, root);
+            if (wide > 44) svg("text", { x: x0 + wide / 2, y: top + 14, "text-anchor": "middle" }, root).textContent = LAT_BANDS[kind];
         });
         for (let v = 0; v <= high + 1e-9; v += step) {
             svg("line", { x1: left, x2: w - right, y1: y(v), y2: y(v), stroke: "var(--border)" }, root);
