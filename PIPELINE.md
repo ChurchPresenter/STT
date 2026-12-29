@@ -145,7 +145,7 @@ once and give each word once, about a second after it was said, so several stage
 |-------|---------|-----------------|
 | Audio chunk | 1.0 s | 0.25 s; the speech and music gates still judge a full second |
 | Where it runs | inside the worker | its own process, `stt/speech_sidecar.py` |
-| A line is finished | 7 repeats, or `phrase_timeout` of silence | the sentence ends, or a long one reaches a comma or a pause (from 18 words or 10 s), at most 28 words |
+| A line is finished | 7 repeats, or `phrase_timeout` of silence | the sentence ends, or a long one reaches a comma or a pause (from 18 words or 10 s), at most 28 words; or no new word comes for 5 s, which music would otherwise hide |
 | Shortest pause that closes a line | `phrase_timeout` (2 s) | the same, but never under 2 s |
 | Overlap de-duplication, live-line stabiliser | yes | no — nothing is heard twice, so a repeat is what the speaker said |
 
@@ -729,6 +729,9 @@ reached the server until text reaching that far was first on a screen. It does s
 transcription and for the translation, and once more until the *finished* caption was there. The
 Health page draws all four, and turns the figure into a warning above 8 seconds. The warning is only
 a colour: nothing is skipped or dropped because of it.
+
+The graph covers the last ten minutes and moves on when nobody speaks. Music is a band of its own
+colour (`music_times`), because its captions are usually hidden and there is nothing to time.
 
 The times are kept in the session database (`caption_times` and `screen_times`). A caption no page
 has drawn is left out rather than guessed. What happens before the sound reaches the machine, and in

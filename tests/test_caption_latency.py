@@ -282,3 +282,38 @@ def test_only_the_operator_may_look(server):
     assert server.http.get("/api/latency").status_code == 403
     assert server.http.get("/api/latency/sessions").status_code == 403
     assert server.http.post("/api/latency/limit", json={"warn_seconds": 5}).status_code == 403
+
+
+def test_music_is_kept_as_pieces_while_it_plays(tmp_path):
+    path = str(tmp_path / "m.db")
+    conn, music = session(path), cl.MusicTimes()
+    for now in (100.0, 100.5, 101.0, 102.5, 104.5, 107.0, 109.0,  # one piece, with a short break in it
+                200.0, 201.0,                                     # a slip of the detector
+                300.0, 302.0, 304.0):
+        music.heard(conn, path, now)
+    assert cl.read_music(path, 0) == [[100_000, 109_000], [300_000, 304_000]]
+    assert cl.read_music(path, 200_000) == [[300_000, 304_000]]
+
+
+def test_a_session_from_before_music_was_noted(tmp_path):
+    path = str(tmp_path / "old.db")
+    session(path).close()
+    assert cl.read_music(path, 0) == [] and cl.read_music(str(tmp_path / "gone.db"), 0) == []
+
+
+def test_the_graph_gets_every_caption_in_its_width(timed):
+    path, conn = timed
+    send(conn, ("translation", 2, None, 102_000), ("translation", 3, None, 201_500))
+    assert cl.read(path, 1, 0)["captions"] == 2
+    assert cl.read(path, 1, 150_000)["captions"] == 1
+    assert cl.read(path, 2, 999_000)["captions"] == 2, "the figures stay when nobody has spoken for a while"
+
+
+def test_the_page_gets_the_music_and_the_servers_clock(server, monkeypatch):
+    conn = sqlite3.connect(server.state["db_name"])
+    music = cl.MusicTimes()
+    for now in (900.0, 902.0, 904.0):
+        music.heard(conn, server.state["db_name"], now)
+    monkeypatch.setattr(latency_routes.time, "time", lambda: 1000.0)
+    got = server.http.get("/api/latency").json
+    assert (got["now"], got["music"]) == (1_000_000, [[900_000, 904_000]])

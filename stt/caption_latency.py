@@ -39,10 +39,16 @@ from typing import Any, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tu
 
 TABLE = "caption_times"
 SCREEN_TABLE = "screen_times"
+MUSIC_TABLE = "music_times"
 #: What is timed: the transcription, and its translation.
 KINDS = TEXT, TRANSLATION = "text", "translation"
-#: Captions the live figures and the graph are taken over: about the last six minutes of speech.
+#: Captions the live figures are taken over, or those of the graph's width when they are more.
 RECENT = 60
+#: The graph's width. While transcribing it ends now, so it moves on when nothing is said.
+GRAPH_SECONDS = 600.0
+#: Music heard again within this many seconds is the same piece, and a shorter one is a slip.
+MUSIC_GAP = 5.0
+MUSIC_LEAST = 3.0
 #: Above this a caption was repaired later, not shown live.
 MAX_SECONDS = 120.0
 DEFAULT_WARN_SECONDS = 8.0
@@ -86,6 +92,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
                  "text_ms INTEGER NOT NULL)")
     conn.execute(f"CREATE TABLE IF NOT EXISTS {SCREEN_TABLE} (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, "
                  "row_id INTEGER, spoken_ms INTEGER, sent_ms INTEGER NOT NULL, shown_ms INTEGER)")
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {MUSIC_TABLE} (start_ms INTEGER PRIMARY KEY, end_ms INTEGER NOT NULL)")
 
 
 class SpokenTimes:
@@ -116,6 +123,30 @@ class SpokenTimes:
                      (self._last_id, int(spoken * 1000), int(now * 1000)))
         conn.commit()
         return True
+
+
+class MusicTimes:
+    """The recorder's side: notes when music was playing. There are no captions to time then,
+    and the graph says so instead of standing still."""
+
+    def __init__(self, write_every: float = 2.0) -> None:
+        self._every = write_every
+        self._database = ""
+        self._start = self._heard = self._written = 0.0
+
+    def heard(self, conn: sqlite3.Connection, database: str, now: float) -> None:
+        """Call again and again while music plays. The end is written as it goes on, so a
+        session that is cut off keeps it."""
+        if database != self._database:
+            ensure_table(conn)
+        if database != self._database or not 0 <= now - self._heard <= MUSIC_GAP:
+            self._database, self._start, self._written = database, now, 0.0
+        self._heard = now
+        if now - self._written >= self._every:
+            self._written = now
+            conn.execute(f"INSERT OR REPLACE INTO {MUSIC_TABLE} (start_ms, end_ms) VALUES (?, ?)",
+                         (int(self._start * 1000), int(now * 1000)))
+            conn.commit()
 
 
 class ScreenTimes:
@@ -326,14 +357,30 @@ def measure(captions: Sequence[Tuple[Any, ...]], screen: Sequence[Tuple[Any, ...
             "to_translation": _middle([p["to_translation"] for p in points if p["to_translation"] is not None])}
 
 
-def read(database: str, last: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """A session's figures over its ``last`` captions, or all. None when it was not timed."""
+def read_music(database: str, since_ms: int) -> List[List[int]]:
+    """[start, end] of each piece of music heard since then, oldest first."""
     try:
         with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
+            return [list(r) for r in conn.execute(
+                f"SELECT start_ms, end_ms FROM {MUSIC_TABLE} WHERE end_ms >= ? AND end_ms - start_ms >= ? "
+                "ORDER BY start_ms", (since_ms, int(MUSIC_LEAST * 1000)))]
+    except sqlite3.Error:
+        return []  # a session from before music was noted
+
+
+def read(database: str, last: Optional[int] = None, since_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """A session's figures over its ``last`` captions, or all. ``since_ms`` adds the ones said
+    since then when that is more. None when it was not timed."""
+    try:
+        with closing(sqlite3.connect(f"file:{_quote(database)}?mode=ro", uri=True, timeout=2)) as conn:
+            newest = -1 if last is None else last
+            if last is not None and since_ms is not None:
+                newest = max(last, conn.execute(f"SELECT COUNT(*) FROM {TABLE} WHERE spoken_ms >= ?",
+                                                (since_ms,)).fetchone()[0])
             captions = conn.execute(
                 "SELECT c.row_id, c.spoken_ms, c.text_ms, t.translation_ts_ms, t.words_json, COALESCE(t.start_time, 0), "
                 f"COALESCE(t.end_time, 0), t.text FROM {TABLE} c JOIN transcriptions t ON t.id = c.row_id "
-                "ORDER BY c.row_id DESC LIMIT ?", (last if last is not None else -1,)).fetchall()[::-1]
+                "ORDER BY c.row_id DESC LIMIT ?", (newest,)).fetchall()[::-1]
             if not captions:
                 return None
             # Nothing said in these captions can have been on a screen before this.

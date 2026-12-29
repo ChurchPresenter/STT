@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
@@ -44,9 +45,12 @@ def register(app: Any, host: Host) -> None:
         if not host.check_ip_whitelist():
             return jsonify({"success": False, "error": "Access Denied"}), 403
         database = host.state_get("db_name")
-        figures = caption_latency.read(database, caption_latency.RECENT) if database else None
+        now = int(time.time() * 1000)  # the page's own clock may be wrong, and the times are this one's
+        since = now - int(caption_latency.GRAPH_SECONDS * 1000)
         return jsonify({"success": True, "running": bool(host.state_get("running", False)),
-                        "warn_seconds": limit(), "latency": figures})
+                        "warn_seconds": limit(), "now": now, "graph_seconds": caption_latency.GRAPH_SECONDS,
+                        "music": caption_latency.read_music(database, since) if database else [],
+                        "latency": caption_latency.read(database, caption_latency.RECENT, since) if database else None})
 
     @app.route("/api/latency/sessions", methods=["GET"])
     def latency_sessions() -> Any:

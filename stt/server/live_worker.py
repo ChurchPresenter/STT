@@ -17,6 +17,7 @@ from stt import (
 )
 from stt.server.live_audio import collect_live_audio, judge_live_audio, watch_microphone
 from stt.server.live_captions import (
+    note_music,
     note_spoken_time,
     show_live_preview,
     store_completed_sentences,
@@ -248,6 +249,7 @@ def run_live_session(worker):
                 keep_engine_running(worker, run)
 
                 judge_live_audio(worker, run)
+                note_music(worker, run)
                 if not run.speech_detected:
                     # No speech - check if we had speech recently and it's been quiet for phrase_timeout
                     pause = run.phrase_timeout if worker.engine is None else max(run.phrase_timeout, MIN_PAUSE_SECONDS)
