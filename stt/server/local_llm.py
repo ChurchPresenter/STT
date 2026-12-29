@@ -470,7 +470,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 clean2, reason2 = _llm_check(raw2, text, target_lang)
                 if clean2 is not None:
                     return (clean2, raw2, None) if return_raw else clean2
-                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); showing the original text")
+                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}): '{(raw2 or '')[:80]}'")
         return (clean, raw, None) if return_raw else clean
 
     endpoint = (llm_cfg.get("endpoint") or "").strip()
@@ -534,5 +534,5 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 clean2, reason2 = _llm_check(raw2, text, target_lang)
                 if clean2 is not None:
                     return (clean2, raw2, data2) if return_raw else clean2
-                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}); showing the original text")
+                print(f"[LLM-TRANSLATE] retry also rejected ({reason2}): '{(raw2 or '')[:80]}'")
     return (clean, raw, data) if return_raw else clean

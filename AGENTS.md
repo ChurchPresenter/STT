@@ -140,7 +140,7 @@ stages in the `live_*` modules. `run` holds one session's values, `worker` the p
 Whisper is the default (`stt/server/live_engine.py`, `worker.engine`). **No model ever stands in
 for the chosen one**: a speech model that cannot start ends the session with the reason, one that
 keeps failing is tried again with the reason on Live Settings, and a caption the chosen
-translation engine cannot translate is shown in its own language. `speech_sidecar.py` runs in its own process with
+translation engine cannot translate is left off the translated screen. `speech_sidecar.py` runs in its own process with
 the server's Python, and the model's extra libraries sit in its own folder under
 `models/engines/`, installed with `--no-deps` so none of them can bring a second PyTorch. That
 folder is all there is to remove. Everything is pinned by commit and checksum, the model's own
