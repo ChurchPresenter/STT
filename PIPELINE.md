@@ -444,8 +444,9 @@ with a blank password, one is generated at boot and printed to the console.
 ## Translation
 
 Four paths, one dispatcher, and **only the chosen one runs**. Declining is an ordinary outcome, not
-an error: the caption is shown in its own language, because a wrong caption in front of a
-congregation is worse than an untranslated one.
+an error: during a session the caption is left off the translated screen, because a wrong caption in
+front of a congregation is worse than a missing one. The original is kept, and the gap in the
+recording is filled later.
 
 ```mermaid
 flowchart TD
@@ -501,12 +502,12 @@ process only reads the result.
 | Three or more lines of ≤2 words | `list` | A counted-out verse range arrives on single newlines and slips past the paragraph check |
 | A figure the speaker gave has vanished, or a crowd of figures appears that the source never had | `numbers` | The two scripture failure modes move numbers in opposite directions: a reference answered with a remembered passage loses them, a range counted out invents them |
 | It runs past `min(max(8, 3 × source words), source + 24)` | `too_long` | Commentary and recited scripture present as length. The floor of 8 stops a two-word caption getting a two-word budget |
-| It falls under `0.45 × source words` (sources of 8+ words only) | `too_short` | Dropped clauses present as brevity — a full sentence answered with *"Thank you."* is fluent, correctly scripted and wrong. Measured at 0.04–0.11% of 36,307 real aligned pairs, so it effectively never fires on a good translation |
+| It falls under `0.45 × source words` (sources of 8+ words only) | `too_short` | Dropped clauses present as brevity — a full sentence answered with *"Thank you."* is fluent, correctly scripted and wrong. Measured at 0.04–0.11% of 36,307 real aligned pairs, so it effectively never fires on a good translation. A Bible reference is the exception, because it is written much shorter than it is said: *"1 Peter 5:1-4"* is accepted when its figures are exactly the ones spoken (`stt/bible_reference.py`, spoken numbers in Russian only) |
 | The input would not fit the context window | — | Checked *before* generating, so an overflow is a decline and never a crash — but **only on `provider: local`**. `n_ctx` sizes the GGUF model STT starts itself; an OpenAI-compatible endpoint, the shipped default, is not pre-checked |
 
 **A rejection buys one retry before the caption goes untranslated.** The LLM usually had it nearly
 right and broke one stated rule. So the caption is asked for again with that rule named, and only
-after a second failure is the original text shown. `live_translation.llm.retry_on_reject` turns this off.
+after a second failure is it left untranslated. `live_translation.llm.retry_on_reject` turns this off.
 
 **Two prompt formats, and they are not interchangeable.** `live_translation.llm.prompt_style`
 (default `auto`, which reads the model name) picks between them:

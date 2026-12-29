@@ -24,9 +24,12 @@ caller performs the HTTP request or the in-process call, and passes the raw stri
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from stt.bible_reference import same_reference, spoken_numbers
 
 # Cyrillic blocks. Reused for the "did it actually translate?" check, mirroring the
 # CJK screen stt/text_utils.py:filter_hallucinated_text already applies to Whisper.
@@ -770,6 +773,12 @@ def _spelled_forms(number: str, lang: str) -> Tuple[str, ...]:
     return tuple(dict.fromkeys(f for f in forms if f))
 
 
+@functools.lru_cache(maxsize=8)
+def _number_words(lang: str) -> Dict[str, int]:
+    """The number words of a target language, each with its value."""
+    return {word: value for value in range(1, 100) for word in _spelled_forms(str(value), lang)}
+
+
 def numbers_survived(source: str, text: str, target_lang: str = "",
                      *, max_invented: int = 3) -> bool:
     """Do the source's figures still appear, without a crowd of invented ones?
@@ -804,7 +813,9 @@ def numbers_survived(source: str, text: str, target_lang: str = "",
             continue
         return False
 
-    return len(set(out) - set(src)) <= max_invented
+    # A figure the speaker said as a word is not invented: "третья глава" may become "3".
+    said = set(src) | {str(n) for n in spoken_numbers(source or "")}
+    return len(set(out) - said) <= max_invented
 
 
 def _looks_like_a_list(text: str, *, min_lines: int = 3) -> bool:
@@ -948,8 +959,10 @@ def check_translation(raw: Optional[str], source: str, target_lang: str, *,
     if out_words > allowed:
         return None, REJECT_TOO_LONG
 
-    # And the floor: a caption far shorter than its source has dropped clauses.
-    if src_words >= min_coverage_source_words and out_words < min_coverage * src_words:
+    # And the floor: a caption far shorter than its source has dropped clauses. Except a Bible
+    # reference, which is written much shorter than it is said: there its figures decide.
+    if (src_words >= min_coverage_source_words and out_words < min_coverage * src_words
+            and not same_reference(source, text, _number_words(lang))):
         return None, REJECT_TOO_SHORT
 
     return text, None

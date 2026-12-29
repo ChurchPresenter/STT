@@ -181,7 +181,7 @@ def translate_live_text(text, source_lang, target_lang, return_extras=False, num
             if return_extras:
                 return {"text": _llm_text, "confidence": None, "alternatives": []}
             return _llm_text
-        print(f"[LLM-TRANSLATE] declined; showing the source for: '{text[:48]}'")
+        print(f"[LLM-TRANSLATE] declined, no translation for: '{text[:48]}'")
         _record_mt_engine(MT_ENGINE_NONE)
         if return_extras:
             return {"text": text, "confidence": None, "alternatives": []}

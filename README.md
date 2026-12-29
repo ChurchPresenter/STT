@@ -22,7 +22,7 @@ Real-time speech transcription platform with a modern web interface, powered by 
 - **Translation** - Real-time translation to 200+ languages using Facebook NLLB-200 or Google MADLAD-400, selectable per install
 - **AI model (LLM) translation** - Translate with a local GGUF model such as Gemma, or any OpenAI-compatible server. A local one is downloaded in the Model Manager and runs in a process of its own, so there is nothing else to install or start
 - **Translation while speaking** - Optionally translates the sentence still being spoken, at the price of text that changes as it grows
-- **Only the model you chose** - No other model ever stands in. A caption the chosen translator cannot translate is shown in its own language, and a speech model that cannot run says why
+- **Only the model you chose** - No other model ever stands in. A caption the chosen translator cannot translate is left off the translated screen, and a speech model that cannot run says why
 - **CTranslate2 int8 backend** - Optional quantised inference for NLLB and MADLAD, converted locally on first use (MADLAD-3B in ~3 GB). CUDA and CPU; no Apple Metal, so Apple Silicon runs CPU int8
 - **Remote translation offload** - Pair with another STT machine and offload translation to it, with reachability checks
 - **Custom dictionary & glossary** - Domain-specific term corrections, forced translations, synced to the paired remote machine
