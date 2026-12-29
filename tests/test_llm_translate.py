@@ -39,6 +39,7 @@ from stt.llm_translate import (
     resolve_prompt_style,
     translategemma_lang_code,
     uses_system_prompt,
+    last_look,
 )
 
 NAMES = {"en": "English", "es": "Spanish", "de": "German", "ru": "Russian"}
@@ -1184,3 +1185,38 @@ class TestEffectiveContextWindow:
     def test_unusable_values_fall_back_and_clamp(self, cfg, expected):
         from stt.llm_translate import effective_context_window
         assert effective_context_window(cfg) == expected
+
+
+TWICE = "Мне кажется, будет хорошо, если 2 раза прочитает старшая группа, а потом все остальные."
+
+
+@pytest.mark.parametrize("source, answer, shown", [
+    # An ordinary sentence whose figure was said another way.
+    (TWICE, "I think it would be good if the older group reads it twice, and then everyone else.", True),
+    # Most of the reference is there; only the end of the range was put another way.
+    ("Откроем с пятого стиха и до конца главы, до 17-го, послание к Галатам, вторая глава с пятого стиха.",
+     "Let us open from the fifth verse to the end of the chapter, Galatians chapter 2, verse 5.", True),
+    # The Russian fourth book of Kingdoms is the second book of Kings.
+    ("4 Царств 9 глава 12 стих.", "2 Kings 9:12", True),
+    # A passage recited in place of its reference.
+    ("Давайте вместе откроем Евангелие от Матфея, 5 глава, 14 стих.", "You are the light of the world. A city on a hill cannot be hidden.", False),
+    ("1 Фессалоникийцам 5 глава.", "1 Corinthians 11: be imitators of me, as I am of Christ.", False),
+    ("Псалом 22.", "The Lord is my shepherd.", False),
+    # Too short to tell what it is.
+    ("Иоанна 3, 16.", "For God so loved the world.", False),
+    # Figures nobody said.
+    (TWICE, "I think 3, 4, 5, 6 and 7 older groups read it, and then everyone else.", False),
+    # Every other rule still holds.
+    (TWICE, "Thank you.", False),
+    (TWICE, "Мне кажется, будет хорошо.", False),
+    (None, None, False),
+])
+def test_an_answer_that_lost_a_figure_harmlessly_is_shown_in_the_end(source, answer, shown):
+    source = source or TWICE
+    assert check_translation(answer, source, "en")[0] is None, "asked again first"
+    assert last_look([None, answer], source, "en") == (answer if shown else None)
+
+
+def test_the_first_answer_that_will_do_is_the_one_shown():
+    assert last_look(["Read it twice.", "They read it twice, the older group, and then everyone else.", "x"], TWICE, "en") == \
+        "They read it twice, the older group, and then everyone else."

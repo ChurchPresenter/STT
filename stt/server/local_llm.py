@@ -20,6 +20,7 @@ from stt.llm_translate import (
     check_translation as _llm_check,
     extract_chat_text as _llm_extract_text,
     input_fits as _llm_input_fits,
+    last_look as _llm_last_look,
     input_token_budget as _llm_input_budget,
     local_model_path as _llm_local_model_path,
     resolve_prompt_style as _llm_prompt_style,
@@ -428,6 +429,13 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
         if source_lang == "auto":
             source_lang = ""
 
+    def _anyway(*answers):
+        """A rejected answer that only lost a figure, harmlessly, or None."""
+        shown = _llm_last_look(answers, text, target_lang)
+        if shown is not None:
+            print(f"[LLM-TRANSLATE] shown without every figure: '{text[:80]}' -> '{shown[:80]}'")
+        return shown
+
     def _retry_prompt_for(reason):
         """The corrective retry prompt, or None when this style cannot be nudged.
 
@@ -463,6 +471,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                                        raw_prompt=raw_prompt)
         clean, reason = _llm_check(raw, text, target_lang)
         if clean is None:
+            raw2 = None
             retry_prompt = _retry_prompt_for(reason)
             if retry_prompt is not None:
                 print(f"[LLM-TRANSLATE] retrying once ({reason})")
@@ -471,6 +480,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 if clean2 is not None:
                     return (clean2, raw2, None) if return_raw else clean2
                 print(f"[LLM-TRANSLATE] retry also rejected ({reason2}): '{(raw2 or '')[:80]}'")
+            clean = _anyway(raw, raw2)
         return (clean, raw, None) if return_raw else clean
 
     endpoint = (llm_cfg.get("endpoint") or "").strip()
@@ -514,6 +524,7 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
     raw = _llm_extract_text(data)
     clean, reason = _llm_check(raw, text, target_lang)
     if clean is None:
+        raw2 = None
         # The retry is bounded by whatever the first call left of the caption's budget,
         # never a fresh timeout: a caption that already spent its time is late, and a
         # second full-length attempt would make it later than it is worth showing.
@@ -535,4 +546,5 @@ def _translate_via_llm(text, source_lang, target_lang, timeout_override=None,
                 if clean2 is not None:
                     return (clean2, raw2, data2) if return_raw else clean2
                 print(f"[LLM-TRANSLATE] retry also rejected ({reason2}): '{(raw2 or '')[:80]}'")
+        clean = _anyway(raw, raw2)
     return (clean, raw, data) if return_raw else clean

@@ -79,6 +79,17 @@ def _said(source: str) -> Tuple[List[int], int, int]:
     return numbers + ([open_sum] if open_sum else []), places, others
 
 
+#: Chapter, verse and psalm in the languages services are held in, and "3:16".
+_REFERENCE = re.compile(
+    r"\b(глав|стих|псал|розділ|вірш|chapter|verse|psalm|kapitel|vers\b|verset|versícul|versicul|capítul|capitol|"
+    r"chapitre|psaum|salm|rozdzia|werset|wiersz)|\d\s?:\s?\d", re.IGNORECASE)
+
+
+def names_a_reference(source: str) -> bool:
+    """Whether the sentence gives a chapter, a verse or a psalm, whatever else it says."""
+    return bool(_REFERENCE.search(source))
+
+
 def spoken_numbers(source: str) -> List[int]:
     """Every figure in the source, whether it was written as digits or said as a word."""
     return _said(source)[0]
