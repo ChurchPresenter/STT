@@ -86,4 +86,4 @@ sentry-sdk[flask]>=2.0,<3
 # source, which needs a compiler and builds without graphics card support. The Model Manager
 # installs the right one with the first LLM download, as does the startup check when the config
 # asks for a local GGUF.
-# llama-cpp-python>=0.3.0
+# llama-cpp-python>=0.3.28

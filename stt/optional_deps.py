@@ -123,7 +123,8 @@ def _llama_cpp_args(platform: str, nvidia: Optional[bool] = None) -> List[str]:
 OPTIONAL_DEPS: Sequence[OptionalDep] = (
     OptionalDep(
         module="llama_cpp",
-        spec="llama-cpp-python>=0.3.0",
+        # Older ones cannot open Gemma 4, and only say "Failed to load model from file".
+        spec="llama-cpp-python>=0.3.28",
         setting='live_translation.llm.provider = "local"',
         wanted=_wants_local_llm,
         extra_args=_llama_cpp_args,
@@ -312,7 +313,7 @@ def install_command(uv: str, python_bin: str, spec: str,
 
 
 def _package_name(spec: str) -> str:
-    """``llama-cpp-python>=0.3.0`` -> ``llama-cpp-python``."""
+    """``llama-cpp-python>=0.3.28`` -> ``llama-cpp-python``."""
     return re.split(r"[<>=!~\[;\s]", spec, maxsplit=1)[0]
 
 
