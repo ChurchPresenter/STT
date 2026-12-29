@@ -732,7 +732,8 @@ Health page draws all four, and turns the figure into a warning above 8 seconds.
 a colour: nothing is skipped or dropped because of it.
 
 The graph covers the last ten minutes and moves on when nobody speaks. Music is a band of its own
-colour (`music_times`), because its captions are usually hidden and there is nothing to time.
+colour (`music_times`), because its captions are usually hidden and there is nothing to time. Ten seconds without speech is
+a grey one (`quiet_times`), so a gap with no band can be speech that got no caption.
 
 The times are kept in the session database (`caption_times` and `screen_times`). A caption no page
 has drawn is left out rather than guessed. What happens before the sound reaches the machine, and in

@@ -88,8 +88,10 @@
         :root[data-theme="light"] { --lat-text: #257de0; --lat-trans: #f47230; --lat-music: #0d9488; }
         .latency-heads { display: flex; flex-wrap: wrap; gap: 12px 40px; }
         .latency-heads i { display: inline-block; width: 16px; vertical-align: middle; }
-        .latency-heads .latency-music-key { height: 12px; border-radius: 3px; background: var(--lat-music); opacity: 0.45; }
+        .latency-heads .latency-band-key { height: 12px; border-radius: 3px; margin-right: 5px; background: var(--lat-music); opacity: 0.45; }
+        .latency-heads .latency-band-key.quiet { background: currentColor; opacity: 0.22; }
         .latency-plot .music { fill: var(--lat-music); opacity: 0.28; }
+        .latency-plot .quiet { fill: currentColor; opacity: 0.09; }
         .latency-pair { display: flex; flex-wrap: wrap; gap: 8px 28px; }
         .latency-note { margin: 10px 0 0; color: var(--text-secondary); font-size: 0.85em; }
         .latency-plot { position: relative; height: 220px; margin-top: 12px; }
@@ -119,7 +121,7 @@
     <div class="latency-heads" id="lat-heads"></div>
     <div class="stat-sub" id="m-lat-sub"></div>
     <div class="latency-plot" id="lat-plot"><div class="latency-tip" id="lat-tip" role="status" hidden></div></div>
-    <p class="latency-note"><b>First seen</b>: from a word being said to it first appearing, also in live text while the sentence is still going on. <b>Finished sentence</b>: until the complete caption with that word is there, so the words at its start wait longest. A caption that no open page showed is left out. During music there is usually nothing to time, so the lines stop there.</p>
+    <p class="latency-note"><b>First seen</b>: from a word being said to it first appearing, also in live text while the sentence is still going on. <b>Finished sentence</b>: until the complete caption with that word is there, so the words at its start wait longest. A caption that no open page showed is left out. During music, or when nobody speaks for 10 seconds, there is nothing to time and the lines stop. A gap with no band can be speech that got no caption.</p>
 </div>
 <details class="latency-more" id="lat-more">
     <summary>Compare sessions, set the limit, see the numbers</summary>

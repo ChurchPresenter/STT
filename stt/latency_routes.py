@@ -47,9 +47,13 @@ def register(app: Any, host: Host) -> None:
         database = host.state_get("db_name")
         now = int(time.time() * 1000)  # the page's own clock may be wrong, and the times are this one's
         since = now - int(caption_latency.GRAPH_SECONDS * 1000)
+
+        def stretches(table: str) -> List[List[int]]:
+            return caption_latency.read_stretches(database, table, since) if database else []
+
         return jsonify({"success": True, "running": bool(host.state_get("running", False)),
                         "warn_seconds": limit(), "now": now, "graph_seconds": caption_latency.GRAPH_SECONDS,
-                        "music": caption_latency.read_music(database, since) if database else [],
+                        "music": stretches(caption_latency.MUSIC_TABLE), "quiet": stretches(caption_latency.QUIET_TABLE),
                         "latency": caption_latency.read(database, caption_latency.RECENT, since) if database else None})
 
     @app.route("/api/latency/sessions", methods=["GET"])
