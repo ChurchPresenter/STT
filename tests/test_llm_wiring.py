@@ -642,6 +642,7 @@ class TestPromptStyleWiring:
              "_llm_tg_prompt": L.build_translategemma_prompt,
              "_llm_tg_messages": L.build_translategemma_messages,
              "_llm_check": L.check_translation,
+             "_llm_last_look": L.last_look,
              "_llm_retry_prompt": L.retry_system_prompt,
              "_llm_retry_enabled": lambda cfg: True,
              "_llm_budget_for": lambda cfg, prompt, mt: (4096, None),
@@ -703,6 +704,14 @@ class TestPromptStyleWiring:
         ns["_translate_via_local_llm"] = self._rejecting(calls)
         assert ns["_translate_via_llm"]("1 Фессалоникийцам 5 глава.", "ru", "en") is None
         assert len(calls) == 1
+
+    def test_an_ordinary_sentence_that_only_lost_a_figure_is_shown_after_asking_again(self):
+        ns, _calls = self.ns(dict(self.LOCAL_CHAT))
+        answers = ["The older group reads it twice, then everyone.", "The older group will read it twice, then everyone."]
+        given = iter(answers)
+        ns["_translate_via_local_llm"] = lambda *a, **k: next(given)
+        got = ns["_translate_via_llm"]("Старшая группа прочитает это 2 раза, потом все остальные.", "ru", "en")
+        assert got == answers[0] and next(given, None) is None
 
     @staticmethod
     def _rejecting(calls):

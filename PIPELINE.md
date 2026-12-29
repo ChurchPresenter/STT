@@ -507,7 +507,9 @@ process only reads the result.
 
 **A rejection buys one retry before the caption goes untranslated.** The LLM usually had it nearly
 right and broke one stated rule. So the caption is asked for again with that rule named, and only
-after a second failure is it left untranslated. `live_translation.llm.retry_on_reject` turns this off.
+after a second failure is it left untranslated. One kind is still shown then: an ordinary sentence whose
+figure was said another way (*"2 раза"* as *"twice"*). Where a chapter, verse or psalm is given, more than
+half of the figures must be there, which a recited passage never manages (`figure_loss_is_harmless`). `live_translation.llm.retry_on_reject` turns this off.
 
 **Two prompt formats, and they are not interchangeable.** `live_translation.llm.prompt_style`
 (default `auto`, which reads the model name) picks between them:

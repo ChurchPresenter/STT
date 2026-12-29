@@ -27,9 +27,9 @@ from __future__ import annotations
 import functools
 import os
 import re
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from stt.bible_reference import same_reference, spoken_numbers
+from stt.bible_reference import names_a_reference, same_reference, spoken_numbers
 
 # Cyrillic blocks. Reused for the "did it actually translate?" check, mirroring the
 # CJK screen stt/text_utils.py:filter_hallucinated_text already applies to Whisper.
@@ -779,6 +779,29 @@ def _number_words(lang: str) -> Dict[str, int]:
     return {word: value for value in range(1, 100) for word in _spelled_forms(str(value), lang)}
 
 
+def _has_figure(number: str, digits: Collection[str], low: str, lang: str) -> bool:
+    return number in digits or any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(word), low)
+                                   for word in _spelled_forms(number, lang))
+
+
+def figure_loss_is_harmless(source: str, text: str, target_lang: str = "", *, max_invented: int = 3) -> bool:
+    """Whether a translation that lost a figure is still better on the screen than nothing.
+
+    The figures are compared to catch a passage recited in place of its reference. In an ordinary
+    sentence a figure that is gone was nearly always said another way ("2 раза" as "twice"), and
+    leaving the sentence out loses all of it. Where a chapter or a verse is given, most of the
+    figures must still be there, which a recited passage never manages. A source of a few words
+    may be a reference with nothing to tell it by, so it stays strict.
+    """
+    digits, low, lang = set(_NUMBER.findall(text)), text.lower(), (target_lang or "").lower()
+    said = set(_NUMBER.findall(source)) | {str(n) for n in spoken_numbers(source)}
+    if len(digits - said) > max_invented:
+        return False
+    if names_a_reference(source):
+        return 2 * sum(_has_figure(n, digits, low, lang) for n in said) > len(said)
+    return _word_count(source) >= 6
+
+
 def numbers_survived(source: str, text: str, target_lang: str = "",
                      *, max_invented: int = 3) -> bool:
     """Do the source's figures still appear, without a crowd of invented ones?
@@ -806,12 +829,8 @@ def numbers_survived(source: str, text: str, target_lang: str = "",
     lang = (target_lang or "").lower()
     low = (text or "").lower()
     for number in set(src):
-        if number in out:
-            continue
-        if any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(word), low)
-               for word in _spelled_forms(number, lang)):
-            continue
-        return False
+        if not _has_figure(number, out, low, lang):
+            return False
 
     # A figure the speaker said as a word is not invented: "третья глава" may become "3".
     said = set(src) | {str(n) for n in spoken_numbers(source or "")}
@@ -882,7 +901,8 @@ def validate_translation(raw: Optional[str], source: str, target_lang: str, *,
 def check_translation(raw: Optional[str], source: str, target_lang: str, *,
                       max_expansion: float = 3.0, min_word_budget: int = 8,
                       max_slack_words: int = 24, min_coverage: float = 0.45,
-                      min_coverage_source_words: int = 8) -> Tuple[Optional[str], Optional[str]]:
+                      min_coverage_source_words: int = 8,
+                      harmless_loss: bool = False) -> Tuple[Optional[str], Optional[str]]:
     """``(caption, None)`` if the output is usable, else ``(None, rule_name)``.
 
     The rules and their order are documented on :func:`validate_translation`, which is
@@ -913,6 +933,7 @@ def check_translation(raw: Optional[str], source: str, target_lang: str, *,
     borderline cases it catches are captions the LLM got mostly right, and the NMT
     model is not a better answer for them. It is meant to be paired with a retry.
     """
+    # harmless_loss is for a last look, once asking again has not helped: figure_loss_is_harmless.
     if raw is None:
         return None, REJECT_EMPTY
     text = _strip_wrappers(raw)
@@ -947,7 +968,8 @@ def check_translation(raw: Optional[str], source: str, target_lang: str, *,
 
     # The figures the speaker gave are the one part of a reference that can be checked
     # mechanically, and both scripture failure modes move them.
-    if not numbers_survived(source, text, target_lang):
+    if not numbers_survived(source, text, target_lang) and not (
+            harmless_loss and figure_loss_is_harmless(source, text, target_lang)):
         return None, REJECT_NUMBERS
 
     # Absolute floor as well as a ratio, so a short source still has a bounded budget —
@@ -966,6 +988,15 @@ def check_translation(raw: Optional[str], source: str, target_lang: str, *,
         return None, REJECT_TOO_SHORT
 
     return text, None
+
+
+def last_look(answers: Iterable[Optional[str]], source: str, target_lang: str) -> Optional[str]:
+    """The first of the rejected answers that only lost a figure, harmlessly. None if there is none."""
+    for raw in answers:
+        text, _reason = check_translation(raw, source, target_lang, harmless_loss=True)
+        if text is not None:
+            return text
+    return None
 
 
 def word_count(text: str) -> int:
