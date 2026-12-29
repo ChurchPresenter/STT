@@ -156,3 +156,25 @@ def test_it_says_where_the_last_word_of_the_live_and_the_finished_text_ended():
     t.feed(words(" one", ".", start=4.0))
     t.update_segments()
     assert (t.last_spoken_end, t.live_spoken_end) == (5.5, None)
+
+
+def test_words_left_open_do_not_wait_for_a_song_to_end():
+    """Music after the words is sound too, so the pause that closes a sentence never comes."""
+    t = StreamingLiveTranscriber()
+    t.add_frames(b"\0\0" * 16000 * 10)
+    t.feed([StreamWord(" and", 8.0, 8.3), StreamWord(" now", 8.4, 8.8)])
+    assert t.update_segments()["completed_segments"] == []
+    t.add_frames(b"\0\0" * 16000 * 4)
+    got = t.update_segments()
+    assert [s["text"] for s in got["completed_segments"]] == ["and now"] and got["current_text"] == ""
+    assert t.last_spoken_end == 8.8
+
+
+def test_a_word_said_much_later_starts_a_new_caption():
+    t = StreamingLiveTranscriber()
+    t.add_frames(b"\0\0" * 16000 * 9)
+    t.feed([StreamWord(" and", 8.0, 8.3)])
+    t.update_segments()
+    t.feed([StreamWord(" later", 60.0, 60.4)])
+    got = t.update_segments()
+    assert [s["text"] for s in got["completed_segments"]] == ["and"] and got["current_text"] == "later"
