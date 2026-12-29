@@ -25,6 +25,9 @@ LONG_SECONDS = 10.0
 #: Silence between two words that counts as a pause, and the fewest words worth a caption.
 PAUSE_SECONDS = 1.0
 MIN_CLAUSE_WORDS = 6
+#: Without a new word for this long, whatever is open is closed. The pause that normally closes it
+#: never comes when music starts right after the words: they were held for the whole song.
+STALE_SECONDS = 5.0
 _CLAUSE_ENDS = (",", ";", ":", "\u2014")
 
 
@@ -176,7 +179,10 @@ class StreamingLiveTranscriber:
         """Captions finished since the last call, and the sentence still being spoken."""
         with self._lock:
             incoming, self._incoming = self._incoming, []
-        done = [{**_segment(words), "closed": True} for words in self._assembler.add(incoming) if join_words(words)]
+            heard = self._samples / float(self.RATE)
+        # The words already open first: the new ones may belong to something said much later.
+        finished = [self._close_stale(incoming[0].start if incoming else heard), *self._assembler.add(incoming)]
+        done = [{**_segment(words), "closed": True} for words in finished if join_words(words)]
         if done:
             self.last_spoken_end = done[-1]["end"]
         current = self._assembler.current
@@ -186,6 +192,10 @@ class StreamingLiveTranscriber:
         elif done:
             self.timestamp_offset = done[-1]["end"]
         return {"completed_segments": done, "current_text": join_words(current), "is_finalized": bool(done)}
+
+    def _close_stale(self, now: float) -> List[StreamWord]:
+        current = self._assembler.current
+        return self._assembler.flush() if current and now - current[-1].end >= STALE_SECONDS else []
 
     def force_finalize(self) -> Optional[Dict[str, Any]]:
         """Close the unfinished sentence because the speaker stopped."""
