@@ -71,9 +71,9 @@ def missing_names(config, installed):
 # ─── skip marker ─────────────────────────────────────────────────────
 
 def test_skip_marker_roundtrips_and_ignores_comments():
-    text = od.format_skip_marker({"llama-cpp-python>=0.3.0", "other==1.0"})
+    text = od.format_skip_marker({"llama-cpp-python>=0.3.28", "other==1.0"})
     assert text.splitlines()[0].startswith("#")
-    assert od.parse_skip_marker(text) == {"llama-cpp-python>=0.3.0", "other==1.0"}
+    assert od.parse_skip_marker(text) == {"llama-cpp-python>=0.3.28", "other==1.0"}
     assert od.parse_skip_marker("") == set()
 
 
@@ -99,9 +99,9 @@ def test_read_config_rejects_non_object_json(tmp_path):
 # ─── install command ─────────────────────────────────────────────────
 
 def test_install_command_targets_the_venv_interpreter():
-    cmd = od.install_command("/bin/uv", "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.0")
+    cmd = od.install_command("/bin/uv", "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.28")
     assert cmd == ["/bin/uv", "pip", "install", "--python",
-                   "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.0"]
+                   "/srv/.venv/bin/python3", "llama-cpp-python>=0.3.28"]
 
 
 @pytest.mark.parametrize("platform", ["win32", "linux", "darwin"])
@@ -111,7 +111,7 @@ def test_every_platform_gets_a_ready_made_build(platform, nvidia):
     assert args[:2] == ["--only-binary", "llama-cpp-python"]
     want = od.LLAMA_CPP_METAL_INDEX if platform == "darwin" else od.LLAMA_CPP_CUDA_INDEX if nvidia else od.LLAMA_CPP_INDEX
     assert args[-1] == want
-    assert od.install_command("uv", "py", "llama-cpp-python>=0.3.0", args)[-len(args):] == args
+    assert od.install_command("uv", "py", "llama-cpp-python>=0.3.28", args)[-len(args):] == args
 
 
 def test_gpu_detection_is_what_the_registered_dep_uses(monkeypatch):
@@ -125,7 +125,7 @@ def test_no_nvidia_smi_means_no_gpu(monkeypatch):
 
 
 def test_package_name_strips_the_version_spec():
-    assert od._package_name("llama-cpp-python>=0.3.0") == "llama-cpp-python"
+    assert od._package_name("llama-cpp-python>=0.3.28") == "llama-cpp-python"
     assert od._package_name("pkg[extra]==1.0") == "pkg"
 
 
@@ -175,7 +175,7 @@ def test_missing_dep_is_installed(tmp_path, uv, monkeypatch):
     # The spec sits at a fixed position; Windows appends index arguments after it, so
     # asserting it is the *last* argument made this test pass on macOS/Linux and fail on CI's
     # Windows runner.
-    assert calls[0][5] == "llama-cpp-python>=0.3.0"
+    assert calls[0][5] == "llama-cpp-python>=0.3.28"
     # A clean run leaves no skip marker behind.
     assert not (tmp_path / ".venv" / od.SKIP_MARKER_NAME).exists()
 
@@ -198,7 +198,7 @@ def test_failed_install_is_recorded_and_not_retried(tmp_path, uv, monkeypatch):
 
     assert od.ensure(str(tmp_path), data, echo=lambda _m: None) == 0
     marker = tmp_path / ".venv" / od.SKIP_MARKER_NAME
-    assert od.parse_skip_marker(marker.read_text()) == {"llama-cpp-python>=0.3.0"}
+    assert od.parse_skip_marker(marker.read_text()) == {"llama-cpp-python>=0.3.28"}
 
     # The whole point of the marker: the next restart does not pay for it again.
     calls.clear()
