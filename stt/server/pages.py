@@ -5,7 +5,7 @@ Moved out of speech_to_text.py unchanged. See stt/server/__init__.py for ``srv``
 from typing import Any
 import logging
 
-from stt import manager_proxy as _manager_proxy, url_profiles
+from stt import manager_proxy as _manager_proxy, not_found, url_profiles
 
 srv: Any = None
 
@@ -63,7 +63,9 @@ def manager_unavailable(e):
 
 
 def page_not_found(e):
-    """Handle 404 errors by redirecting to appropriate page"""
+    """A mistyped page goes to one that exists; a program is told that nothing is there."""
+    if not_found.is_for_a_program(srv.request.path):
+        return srv.jsonify({"success": False, "error": "Not found"}), 404
     if srv.check_ip_whitelist():
         return srv.redirect("/live-settings")
     else:
