@@ -17,7 +17,7 @@ import json
 import os
 import sys
 import threading
-from typing import Any, Callable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Iterator, List, Optional, TextIO, Tuple
 
 RATE = 16000
 #: Seconds without new text before the held word is released. Text comes in bursts.
@@ -141,12 +141,24 @@ def watch_ram(limit_mb: float) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def load_plainly(cls: Any, folder: str, *_args: Any, config: Any, **_options: Any) -> Any:
+    """Build the model and put its weights in, the same with every version of transformers."""
+    from safetensors.torch import load_file
+
+    model = cls(config)
+    model.load_state_dict(load_file(os.path.join(folder, "model.safetensors")))
+    return model
+
+
 def run_gigaam(folder: str, language: str, feed: AudioFeed, ready: Callable[[], None],
                emit: Callable[[List[Word], float, float], None]) -> None:
     import numpy as np
     import torch
-    from transformers import AutoModel
+    from transformers import AutoModel, PreTrainedModel
 
+    # The model's own loader calls this one, which since transformers 5 builds a model without
+    # its memory first. GigaAM works out its filters while it is built and cannot.
+    PreTrainedModel.from_pretrained = classmethod(load_plainly)  # type: ignore[assignment]
     model = AutoModel.from_pretrained(folder, trust_remote_code=True, device="cuda", fp16_encoder=True,
                                       local_files_only=True).eval()
     stream = model.create_stream(future_context_ms=640, word_timestamps=True)
@@ -300,6 +312,21 @@ def run_nemotron(folder: str, language: str, feed: AudioFeed, ready: Callable[[]
 RUNNERS = {"gigaam-v4": run_gigaam, "nemotron-3.5": run_nemotron}
 
 
+def own_input() -> TextIO:
+    """The pipe to the server, moved off standard input.
+
+    Windows lets one thing at a time use a pipe, and starting a library looks at standard input.
+    While a thread waits there for the next message, a library that loads waits for that thread:
+    GigaAM never got past loading. Must run before this folder leaves ``sys.path``.
+    """
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        from stt.shutdown_channel import detach_stdin
+    finally:
+        sys.path.pop(0)
+    return detach_stdin().stream
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--engine", required=True, choices=sorted(RUNNERS))
@@ -312,6 +339,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # Libraries print to stdout; the protocol needs it to itself.
     out = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
+
+    source = own_input()
 
     def send(obj: dict) -> None:
         out.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -329,7 +358,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         total = torch.cuda.get_device_properties(0).total_memory / 2**20
         torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_memory_mb / total))
     watch_ram(MAX_RAM_MB)
-    RUNNERS[a.engine](a.model, a.language, AudioFeed(lambda: os.read(0, 65536)), lambda: send({"ready": True}), emit)
+    RUNNERS[a.engine](a.model, a.language, AudioFeed(lambda: os.read(source.fileno(), 65536)), lambda: send({"ready": True}), emit)
     return 0
 
 
