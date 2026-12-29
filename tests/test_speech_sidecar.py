@@ -1,3 +1,8 @@
+import queue
+import subprocess
+import sys
+import types
+from pathlib import Path
 import json
 import threading
 
@@ -88,3 +93,59 @@ def test_messages_are_what_the_server_reads():
 
 def test_memory_can_be_read():
     assert speech_sidecar.ram_mb() >= 0
+
+
+READS_WHILE_A_LIBRARY_LOOKS = """
+import os, sys, threading
+sys.path.insert(0, sys.argv[1])
+import speech_sidecar
+source = speech_sidecar.own_input()
+got = []
+def pump():
+    got.append(os.read(source.fileno(), 100))
+reader = threading.Thread(target=pump, daemon=True)
+reader.start()
+reader.join(0.5)
+if sys.platform == "win32":
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    kernel32.GetFileType(ctypes.c_void_p(kernel32.GetStdHandle(-10)))
+print("looked", flush=True)
+reader.join(20)
+print(got[0], "stt" in sys.path[0], flush=True)
+"""
+
+
+def test_a_library_can_look_at_standard_input_while_audio_is_awaited():
+    """On Windows it waited for the next audio, which only comes once the model is ready."""
+    child = subprocess.Popen([sys.executable, "-c", READS_WHILE_A_LIBRARY_LOOKS, str(Path(speech_sidecar.__file__).parent)],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    lines: "queue.Queue[str]" = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(line.strip()) for line in child.stdout], daemon=True).start()
+    try:
+        assert lines.get(timeout=20) == "looked"
+        child.stdin.write("audio")
+        child.stdin.flush()
+        assert lines.get(timeout=20) == "b'audio' True"
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_the_model_is_built_before_its_weights_go_in(monkeypatch, tmp_path):
+    done = []
+
+    class Model:
+        def __init__(self, config):
+            done.append(("built", config))
+
+        def load_state_dict(self, weights):
+            done.append(("weights", weights))
+
+    torch_part = types.SimpleNamespace(load_file=lambda path: path)
+    monkeypatch.setitem(sys.modules, "safetensors", types.SimpleNamespace(torch=torch_part))
+    monkeypatch.setitem(sys.modules, "safetensors.torch", torch_part)
+    model = speech_sidecar.load_plainly(Model, str(tmp_path), "extra", config="c", local_files_only=True)
+    assert isinstance(model, Model)
+    assert done == [("built", "c"), ("weights", str(tmp_path / "model.safetensors"))]
